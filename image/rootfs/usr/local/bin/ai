@@ -44,7 +44,7 @@ while true; do
   opts=()
   for a in "${installed[@]}"; do opts+=("▶ $a"); done
   opts+=("⚙ Install / remove agents" "↻ Update all agents" "✕ Close menu")
-  [ ${#installed[@]} -eq 0 ] && echo -e "No agents installed yet — choose '⚙ Install / remove agents'.\n"
+  [ ${#installed[@]} -eq 0 ] && echo -e "No agents installed yet: choose '⚙ Install / remove agents'.\n"
   choice="$(gum choose --header "Launch an agent" "${opts[@]}")" || exit 0
   case "$choice" in
     "▶ "*)

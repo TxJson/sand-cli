@@ -5,13 +5,13 @@
 *Sandlåda* is Swedish for "sandbox". Commands and file names use the plain spelling `sandlada`.
 
 Isolated Docker containers for AI coding agents (Claude Code, Codex, Gemini CLI, opencode, Aider,
-Copilot CLI, Cursor Agent, Amp) — **one container per project**, all traffic through a VPN.
+Copilot CLI, Cursor Agent, Amp): **one container per project**, all traffic through a VPN.
 
 Requires Docker (with the NVIDIA container toolkit for GPU support), `make` and bash.
 
 ```
 git clone https://github.com/TxJson/Sandlada.git sandlada && cd sandlada
-make setup          # create a container (or reconfigure one) — interactive
+make setup          # create a container (or reconfigure one), interactive
 make tui            # zellij dashboard: shell · agent launcher · btop
 make list           # all containers
 make help           # everything else
@@ -22,9 +22,9 @@ make help           # everything else
 
 | | |
 |---|---|
-| **OS** | ubuntu 26.04, debian 13, fedora 44 or arch — chosen per container in setup |
+| **OS** | ubuntu 26.04, debian 13, fedora 44 or arch, chosen per container in setup |
 | **Tools** | git, gh, mise (node LTS, python 3.12, uv), ripgrep, fd, bat, fzf, jq, neovim, btop, tmux, zellij, gum, starship, build tools |
-| **Agents** | none by default — tick them in `make setup`; re-run setup to add/remove. Inside: `ai` menu or `sandlada-agent install/remove/update` |
+| **Agents** | none by default; tick them in `make setup`; re-run setup to add/remove. Inside: `ai` menu or `sandlada-agent install/remove/update` |
 | **Dashboard** | `make tui` → zellij session `sandlada` (detach `Ctrl-o d`, it keeps running). Agents launched from the menu open in their own tab, optionally in autonomous mode |
 | **GPU** | optional NVIDIA passthrough (`--gpus all`) |
 
@@ -35,19 +35,19 @@ make help           # everything else
   `make cp-in SRC=~/code/app` (→ `~/work/app`), `make cp-out SRC=work/app DEST=~/out`.
 * No Docker socket, most Linux capabilities dropped, CPU/memory/pid limits.
   `sudo` works inside (optional; "no" sets `no-new-privileges`).
-* **Firewall** (applied from a separate helper container — the container never holds `NET_ADMIN`,
+* **Firewall** (applied from a separate helper container; the container never holds `NET_ADMIN`,
   so even `sudo` inside can't change it):
-  * `nolan` (default) – internet yes; LAN, your host/Windows, and cloud-metadata IPs blocked
-  * `strict` – only the domains in `config/allowlist.txt` (+ DNS). `make firewall` refreshes IPs
-  * `open` – no restrictions
+  * `nolan` (default) - internet yes; LAN, your host/Windows, and cloud-metadata IPs blocked
+  * `strict` - only the domains and IP ranges in `config/allowlist.txt` (+ DNS). Domains are resolved to IPs, so `make firewall` refreshes them
+  * `open` - no restrictions
 * **Browser access**: ports are published on `127.0.0.1` only (reachable from Windows browsers via WSL
   localhost forwarding). Servers inside must listen on `0.0.0.0`. Each container gets its own non-clashing
-  host ports — `make ports` lists them (e.g. `localhost:3100 → container :3000`).
+  host ports: `make ports` lists them (e.g. `localhost:3100 → container :3000`).
 
 ## VPN & DNS
 
 Every container can get its own [gluetun](https://github.com/qdm12/gluetun) gateway. The agent container
-has no network of its own — it lives inside the gateway's network namespace, so:
+has no network of its own: it lives inside the gateway's network namespace, so:
 
 * all traffic goes through the VPN; **kill switch**: if the tunnel is down there is no connectivity at all
 * DNS is answered by the gateway's **local caching resolver**, which forwards to **Quad9 over DNS-over-TLS
@@ -62,6 +62,30 @@ Notes: OpenVPN-over-TCP is offered as the harder-to-detect option; true traffic 
 AmneziaWG, Proton Stealth) isn't built in. Pick an exit country where your AI providers operate, or their
 APIs may refuse requests. Your agent accounts themselves still identify you to those providers.
 
+## VSCodium
+
+Tick "VSCodium" in `make setup`, then:
+
+```
+make code NAME=myproj               # opens ~/work
+make code NAME=myproj DIR=work/app  # opens another folder
+```
+
+VSCodium runs on your computer; files, terminals, extensions and language servers run inside the
+container over SSH (the [Open Remote - SSH](https://open-vsx.org/extension/jeanp413/open-remote-ssh)
+extension, installed automatically on first use). Ports you open in VS Code's Ports view are forwarded
+through the same SSH connection, so they work even if they aren't in the container's published list.
+
+* Under WSL the Windows VSCodium is used, so setup writes to `%USERPROFILE%\.ssh` (Windows' ssh client).
+  Elsewhere it uses `~/.ssh`.
+* Each container gets its own key (`~/.ssh/sandlada/<name>_ed25519`) and a pinned host key, so there is
+  no "trust this host?" prompt. A marked `Host sandlada-<name>` block is added at the top of your ssh
+  `config` (the original is saved once as `config.sandlada-backup`); `make destroy` removes it again.
+* In the container the SSH server runs as the unprivileged `dev` user: key login only, no password,
+  no root, published on `127.0.0.1` only (through the VPN gateway when one is configured).
+* The first connection downloads the VSCodium server from GitHub and extensions come from Open VSX;
+  both are in the `strict` allowlist.
+
 ## Login tips
 
 * Claude Code: `claude` → open the URL it prints, paste the code back.
@@ -73,7 +97,7 @@ APIs may refuse requests. Your agent accounts themselves still identify you to t
 
 `make setup` detects existing configs (`~/.claude`, `~/.claude.json`, `~/.codex`, `~/.gemini`, opencode,
 Copilot, Cursor, Amp, `gh` login, `.gitconfig`), copies the ones you tick into the container, verifies the
-copy, and — only if you tick them and type `delete` — removes the local originals.
+copy, and removes the local originals only if you tick them and type `delete`.
 
 ## Save / replicate a container
 
@@ -82,7 +106,7 @@ make export NAME=myproj                      # → myproj-<date>.sandlada[.enc]
 make import FILE=myproj-….sandlada.enc NAME=x  # on any machine with this repo cloned
 ```
 A bundle holds the settings plus, as you choose, the home volume (files, logins, agents), a system snapshot
-(everything installed with `sudo`, via `docker commit` — an exact replica) and the VPN credentials.
+(everything installed with `sudo`, via `docker commit`, so it is an exact replica) and the VPN credentials.
 Bundles can be encrypted (AES-256, PBKDF2). Busy ports are remapped automatically on import.
 
 ## Lifecycle
@@ -103,6 +127,6 @@ Always start containers through `make` (they don't auto-restart) so the firewall
 Makefile, sandlada        host CLI (bash)        lib/ui.sh   dependency-free terminal menus
 config/allowlist.txt      strict-mode domains    instances/  per-container settings (git-ignored)
 image/Dockerfile          one Dockerfile for all OSes (build/packages.sh maps package names)
-assets/                   icon (SVG + PNG 32–512px)
+assets/                   icon (SVG + PNG 32-512px)
 image/rootfs/             files baked into the image: ai, sandlada-agent, firewall.sh, zellij & mise config
 ```

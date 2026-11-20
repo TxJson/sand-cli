@@ -9,18 +9,19 @@ case "$os" in
     apt-get update
     apt-get install -y --no-install-recommends \
       bash bash-completion build-essential ca-certificates curl wget git git-lfs sudo \
-      less procps psmisc iproute2 iptables iputils-ping openssh-client unzip zip xz-utils bzip2 \
+      less procps psmisc iproute2 iptables iputils-ping openssh-client openssh-server unzip zip xz-utils bzip2 \
       file tar gzip nano neovim ripgrep fd-find bat fzf jq tree htop btop tmux pkg-config \
       libssl-dev openssl zlib1g-dev python3 gnupg dnsutils rsync gh locales tzdata man-db
     # Debian/Ubuntu ship these under different binary names
     ln -sf "$(command -v fdfind)" /usr/local/bin/fd
     ln -sf "$(command -v batcat)" /usr/local/bin/bat
+    rm -f /etc/ssh/ssh_host_*   # system sshd is unused; sandlada runs its own as the dev user
     rm -rf /var/lib/apt/lists/*
     ;;
   fedora)
     dnf -y install --setopt=install_weak_deps=False \
       bash bash-completion gcc gcc-c++ make ca-certificates curl wget git git-lfs sudo \
-      less procps-ng psmisc iproute iptables-nft iputils openssh-clients unzip zip xz bzip2 \
+      less procps-ng psmisc iproute iptables-nft iputils openssh-clients openssh-server unzip zip xz bzip2 \
       file tar gzip findutils which hostname nano neovim ripgrep fd-find bat fzf jq tree htop \
       btop tmux pkgconf openssl openssl-devel zlib-devel python3 gnupg2 bind-utils rsync gh \
       glibc-langpack-en man-db

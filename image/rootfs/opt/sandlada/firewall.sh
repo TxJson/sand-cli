@@ -2,7 +2,7 @@
 # Egress firewall for an sandlada container. Run from a short-lived helper container that
 # shares the box's network namespace and holds NET_ADMIN (the box itself never does,
 # so nothing inside it, even root, can change these rules).
-#   firewall.sh open|nolan|strict [vpn]   (strict reads an allowlist of domains on stdin)
+#   firewall.sh open|nolan|strict [vpn]   (strict reads an allowlist of domains/IP ranges on stdin)
 # With "vpn" the netns belongs to the gluetun gateway: only traffic leaving through the
 # tunnel (tun0) is filtered here; everything else is gluetun's kill switch's job.
 set -euo pipefail
@@ -29,15 +29,19 @@ case "$mode" in
     done
     if [ "$mode" = strict ]; then
       count=0
-      # DNS upstream (Quad9) — Docker's resolver / gluetun query it from this namespace
+      # DNS upstream (Quad9): Docker's resolver / gluetun query it from this namespace
       for ip in 9.9.9.9 149.112.112.112; do iptables -w -A "$CHAIN" -d "$ip" -j RETURN; done
       if [ "$vpn" = vpn ]; then  # gluetun's health and MTU checks
         for ip in 1.1.1.1 1.0.0.1 8.8.8.8 8.8.4.4; do iptables -w -A "$CHAIN" -d "$ip" -j RETURN; done
       fi
       while read -r line; do
-        domain="${line%%#*}"; domain="$(echo "$domain" | tr -d '[:space:]')"
-        [ -z "$domain" ] && continue
-        for ip in $(timeout 5 getent ahostsv4 "$domain" | awk '{print $1}' | sort -u); do
+        entry="${line%%#*}"; entry="$(echo "$entry" | tr -d '[:space:]')"
+        [ -z "$entry" ] && continue
+        if [[ "$entry" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+(/[0-9]+)?$ ]]; then   # IP or CIDR range
+          iptables -w -A "$CHAIN" -d "$entry" -j RETURN; count=$((count+1)); continue
+        fi
+        # several lookups: load-balanced names rotate through addresses
+        for ip in $(for _ in 1 2 3; do timeout 5 getent ahostsv4 "$entry"; done | awk '{print $1}' | sort -u); do
           iptables -w -A "$CHAIN" -d "$ip" -j RETURN; count=$((count+1))
         done
       done

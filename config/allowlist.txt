@@ -1,6 +1,6 @@
-# Domains reachable when an instance uses NET=strict. One per line; '#' comments.
-# Resolved to IPs when the firewall is applied — run `make firewall` to refresh
-# if a service starts failing (CDN addresses rotate).
+# Reachable when an instance uses NET=strict. One domain, IP or CIDR range per line; '#' comments.
+# Domains are resolved to IPs when the firewall is applied. Services behind rotating
+# addresses can still fail; add their published ranges below or run `make firewall`.
 
 # Anthropic / Claude Code
 api.anthropic.com
@@ -24,7 +24,12 @@ oauth2.googleapis.com
 accounts.google.com
 www.googleapis.com
 
-# GitHub (git, gh, Copilot)
+# GitHub (git, gh, Copilot, VSCodium server downloads)
+# Published ranges from https://api.github.com/meta (web, api, git, release downloads)
+192.30.252.0/22
+185.199.108.0/22
+140.82.112.0/20
+143.55.64.0/20
 github.com
 api.github.com
 codeload.github.com
@@ -33,6 +38,10 @@ raw.githubusercontent.com
 release-assets.githubusercontent.com
 api.githubcopilot.com
 api.individual.githubcopilot.com
+
+# VSCodium remote server + extensions (Open VSX)
+open-vsx.org
+openvsxorg.blob.core.windows.net
 
 # Other agents
 cursor.com

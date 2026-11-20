@@ -19,4 +19,5 @@ cp /etc/sandlada/skel/.bash_profile /home/dev/.bash_profile
 chown dev:dev /home/dev/.bashrc /home/dev/.bash_profile
 
 chown -R dev:dev /home/dev
+mkdir -p /run/sshd && chmod 0755 /run/sshd   # sshd refuses to start without it on Debian/Ubuntu
 chmod 0755 /usr/local/bin/* /opt/sandlada/*.sh

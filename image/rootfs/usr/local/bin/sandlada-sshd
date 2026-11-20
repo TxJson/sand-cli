@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+# Ensure the dev-user SSH server is running and print its host public key.
+#   sandlada-sshd [authorize]   (authorize: read a client public key on stdin and allow it)
+set -euo pipefail
+mkdir -p ~/.ssh && chmod 700 ~/.ssh
+hk=~/.ssh/sandlada_host_ed25519 ak=~/.ssh/sandlada_authorized_keys
+[ -f "$hk" ] || ssh-keygen -q -t ed25519 -N '' -C sandlada-host -f "$hk"
+touch "$ak" && chmod 600 "$ak"
+if [ "${1:-}" = authorize ]; then
+  key="$(cat)"; [ -n "$key" ] && { grep -qxF "$key" "$ak" || echo "$key" >>"$ak"; }
+fi
+if ! pgrep -u "$(id -u)" -f /etc/sandlada/sshd_config >/dev/null; then
+  "$(command -v sshd || echo /usr/sbin/sshd)" -f /etc/sandlada/sshd_config -E /tmp/sandlada-sshd.log
+fi
+cut -d' ' -f1,2 "$hk.pub"

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# sandlåda (Swedish for "sandbox") — isolated Docker containers for AI coding agents. One container per project.
+# sandlåda (Swedish for "sandbox"): isolated Docker containers for AI coding agents. One container per project.
 # Usually driven through the Makefile; run `./sandlada help` for commands.
 set -euo pipefail
 
@@ -35,7 +35,7 @@ VPN_PROVIDERS=(
   "Mullvad|mullvad" "Proton VPN|protonvpn" "NordVPN|nordvpn" "Surfshark|surfshark" "IVPN|ivpn"
   "AirVPN|airvpn" "Windscribe|windscribe" "Private Internet Access|private internet access"
   "Custom WireGuard (.conf file)|custom"
-  "None — direct connection (exposes your real IP & location)|"
+  "None: direct connection (exposes your real IP & location)|"
 )
 
 # name | label | paths relative to $HOME
@@ -76,7 +76,7 @@ running() { [ "$(docker container inspect -f '{{.State.Running}}' "$(cname)" 2>/
 valid_name() { [[ "$1" =~ ^[a-z0-9][a-z0-9_.-]{0,40}$ ]]; }
 
 load_cfg() {
-  OS=ubuntu NET=nolan GPU=no SUDO=yes AGENTS="" PORTS="" CPUS=4 MEMORY=8g VPN="" VPN_TYPE=wireguard VPN_COUNTRIES="" IMAGE=""
+  OS=ubuntu NET=nolan GPU=no SUDO=yes AGENTS="" PORTS="" CPUS=4 MEMORY=8g VPN="" VPN_TYPE=wireguard VPN_COUNTRIES="" IMAGE="" CODIUM=no SSH_PORT=""
   CONFIGURED=0
   if [ -f "$(cfg_file)" ]; then
     # shellcheck disable=SC1090
@@ -87,7 +87,7 @@ load_cfg() {
 save_cfg() {
   mkdir -p "$INST_DIR"
   cat >"$(cfg_file)" <<EOF
-# sandlada instance '$NAME' — edit with: make setup NAME=$NAME
+# sandlada instance '$NAME'. Edit with: make setup NAME=$NAME
 OS="$OS"
 NET="$NET"
 GPU="$GPU"
@@ -100,6 +100,8 @@ VPN="$VPN"
 VPN_TYPE="$VPN_TYPE"
 VPN_COUNTRIES="$VPN_COUNTRIES"
 IMAGE="$IMAGE"
+CODIUM="$CODIUM"
+SSH_PORT="$SSH_PORT"
 EOF
 }
 
@@ -133,12 +135,14 @@ host_part() { [[ "$1" == *:* ]] && echo "${1%%:*}" || echo "$1"; }
 ctr_part()  { [[ "$1" == *:* ]] && echo "${1#*:}"  || echo "$1"; }
 
 host_ports_of() { local t; for t in $1; do expand_range "$(host_part "$t")"; done; }
+all_host_ports() { host_ports_of "$PORTS"; codium_on && echo "$SSH_PORT"; return 0; }
+codium_on() { [ "${CODIUM:-no}" = yes ] && [ -n "${SSH_PORT:-}" ]; }
 
 ports_taken_elsewhere() { # all host ports configured by other instances + listening on this machine
   local n
   for n in $(instances); do
     [ "$n" = "$NAME" ] && continue
-    (unset PORTS; . "$INST_DIR/$n.env"; host_ports_of "${PORTS:-}")
+    (unset PORTS SSH_PORT; . "$INST_DIR/$n.env"; host_ports_of "${PORTS:-}"; [ "${CODIUM:-no}" = yes ] && echo "${SSH_PORT:-}"; true)
   done
   ss -Hltn 2>/dev/null | awk '{print $4}' | sed 's/.*://' || true
 }
@@ -165,7 +169,17 @@ suggest_ports() {
   echo "$DEFAULT_PORTS"
 }
 
-port_args() { local t; for t in $PORTS; do printf -- '-p\n127.0.0.1:%s:%s\n' "$(host_part "$t")" "$(ctr_part "$t")"; done; }
+port_args() {
+  local t; for t in $PORTS; do printf -- '-p\n127.0.0.1:%s:%s\n' "$(host_part "$t")" "$(ctr_part "$t")"; done
+  codium_on && printf -- '-p\n127.0.0.1:%s:2222\n' "$SSH_PORT"
+  return 0
+}
+
+suggest_ssh_port() {
+  local taken p; taken="$(ports_taken_elsewhere | sort -un)"
+  for p in $(seq 2222 2299); do grep -qx "$p" <<<"$taken" || { echo "$p"; return; }; done
+  echo 2222
+}
 
 # ───────────────────────────── docker ─────────────────────────────
 build_image() { # [--fresh]
@@ -183,7 +197,7 @@ ensure_image() {
   build_image
 }
 
-ctr_ports_csv() { local t; for t in $PORTS; do expand_range "$(ctr_part "$t")"; done | sort -un | paste -sd, -; }
+ctr_ports_csv() { { local t; for t in $PORTS; do expand_range "$(ctr_part "$t")"; done; codium_on && echo 2222; true; } | sort -un | paste -sd, -; }
 
 gw_args() {
   local -a a=(
@@ -245,7 +259,7 @@ start_gateway() {
   hash="$(gw_hash)"
   if docker container inspect "$(gname)" >/dev/null 2>&1; then
     cur="$(docker container inspect -f '{{index .Config.Labels "sandlada.hash"}}' "$(gname)")"
-    [ "$cur" = "$hash" ] || { info "VPN settings changed — recreating gateway"; docker rm -f "$(cname)" "$(gname)" >/dev/null 2>&1 || true; }
+    [ "$cur" = "$hash" ] || { info "VPN settings changed: recreating gateway"; docker rm -f "$(cname)" "$(gname)" >/dev/null 2>&1 || true; }
   fi
   if ! docker container inspect "$(gname)" >/dev/null 2>&1; then
     local -a args; mapfile -t args < <(gw_args)
@@ -273,7 +287,7 @@ vpn_location() {
 
 check_ports_free() {
   local busy=() p
-  for p in $(host_ports_of "$PORTS"); do
+  for p in $(all_host_ports); do
     ss -Hltn "sport = :$p" 2>/dev/null | grep -q . && busy+=("$p")
   done
   [ ${#busy[@]} -eq 0 ] || die "Host port(s) already in use: ${busy[*]}. Change PORTS with 'make setup NAME=$NAME' (e.g. 3100-3110:3000-3010)."
@@ -292,7 +306,7 @@ create_or_start() {
   if exists; then
     cur="$(docker container inspect -f '{{index .Config.Labels "sandlada.hash"}}' "$(cname)")"
     if [ "$cur" != "$hash" ]; then
-      info "Settings or image changed — recreating container (your home volume is kept)"
+      info "Settings or image changed: recreating container (your home volume is kept)"
       docker rm -f "$(cname)" >/dev/null
     fi
   fi
@@ -308,7 +322,7 @@ firewall() { # mode
   docker run --rm -i --network "container:$(cname)" \
     --cap-drop ALL --cap-add NET_ADMIN --cap-add NET_RAW -u root \
     --entrypoint /opt/sandlada/firewall.sh "$(iname)" "$1" $(use_vpn && echo vpn) <"$ALLOWLIST" >/dev/null \
-    || die "Failed to apply firewall — refusing to leave the container running unprotected"
+    || die "Failed to apply firewall: refusing to leave the container running unprotected"
   docker exec -u root "$(cname)" sh -c "mkdir -p /run/sandlada && echo '$1$(use_vpn && echo " · via VPN ($VPN)" || echo " · NO VPN")' > /run/sandlada/net"
 }
 
@@ -321,7 +335,11 @@ bring_up() {
   firewall "$([ "$NET" = strict ] && echo nolan || echo "$NET")"
   dexec sandlada-init >/dev/null 2>&1 || dexec sandlada-init
 }
-finish_up() { firewall "$NET"; ok "Firewall: $NET"; }
+finish_up() {
+  firewall "$NET"; ok "Firewall: $NET"
+  if codium_on; then codium_client_setup; fi
+  return 0
+}
 
 ensure_running() { require_cfg; running || { bring_up; finish_up; }; }
 
@@ -416,6 +434,104 @@ save_vpn() {
   return 0
 }
 
+# ───────────────────────────── VSCodium (desktop, over SSH) ─────────────────────────────
+# Windows VSCodium (when running under WSL) uses Windows' ssh.exe and %USERPROFILE%\.ssh,
+# so the key and host entry are written there. Elsewhere the normal ~/.ssh is used.
+REMOTE_SSH_EXT="jeanp413.open-remote-ssh"
+
+win_home() { # WSL only: Windows user profile as a WSL path
+  [ -n "${WSL_DISTRO_NAME:-}" ] || return 1
+  local p; p="$(cd /mnt/c 2>/dev/null && cmd.exe /c 'echo %USERPROFILE%' 2>/dev/null | tr -d '\r')"
+  [ -n "$p" ] && wslpath -u "$p"
+}
+
+codium_bin() { # prints the VSCodium launcher (Windows install preferred under WSL)
+  local wh c
+  if wh="$(win_home)"; then
+    for c in "$wh/AppData/Local/Programs/VSCodium/bin/codium" "/mnt/c/Program Files/VSCodium/bin/codium"; do
+      [ -x "$c" ] && { echo "$c"; return 0; }
+    done
+  fi
+  command -v codium && return 0
+  command -v flatpak >/dev/null && flatpak info com.vscodium.codium >/dev/null 2>&1 && { echo "flatpak run com.vscodium.codium"; return 0; }
+  return 1
+}
+
+client_ssh_dir() { # where the editor's ssh client reads its config
+  local wh
+  if [[ "$(codium_bin 2>/dev/null)" == /mnt/* ]] && wh="$(win_home)"; then echo "$wh/.ssh"; else echo "$HOME/.ssh"; fi
+}
+
+ssh_alias() { echo "sandlada-$NAME"; }
+
+ssh_block() {
+  cat <<BLOCK
+# >>> sandlada:$NAME (managed by sandlada, removed by 'make destroy') >>>
+Host $(ssh_alias)
+  HostName 127.0.0.1
+  Port $SSH_PORT
+  User dev
+  IdentityFile ~/.ssh/sandlada/${NAME}_ed25519
+  IdentitiesOnly yes
+  HostKeyAlias $(ssh_alias)
+  UserKnownHostsFile ~/.ssh/sandlada/${NAME}_known_hosts
+  StrictHostKeyChecking yes
+# <<< sandlada:$NAME <<<
+BLOCK
+}
+
+strip_ssh_block() { # file: remove this instance's managed block
+  local f="$1"; [ -f "$f" ] || return 0
+  awk -v s="# >>> sandlada:$NAME " -v e="# <<< sandlada:$NAME <<<" \
+    'index($0,s)==1{skip=1; next} skip&&index($0,e)==1{skip=0; eat=1; next} skip{next} eat&&$0==""{eat=0; next} {eat=0; print}' "$f" >"$f.sandlada-tmp" && cat "$f.sandlada-tmp" >"$f" && rm -f "$f.sandlada-tmp"
+}
+
+codium_client_setup() {
+  local dir key hostkey cfg
+  dir="$(client_ssh_dir)"; key="$dir/sandlada/${NAME}_ed25519"; cfg="$dir/config"
+  mkdir -p "$dir/sandlada"; chmod 700 "$dir" "$dir/sandlada" 2>/dev/null || true
+  [ -f "$key" ] || ssh-keygen -q -t ed25519 -N '' -C "sandlada-$NAME" -f "$key"
+  hostkey="$(docker exec -i -u dev "$(cname)" sandlada-sshd authorize <"$key.pub")" || die "Could not start the SSH server in '$NAME'"
+  echo "$(ssh_alias) $hostkey" >"$dir/sandlada/${NAME}_known_hosts"
+  # Managed block goes first so a later 'Host *' can't override it. One-time backup of the original.
+  touch "$cfg"; [ -f "$cfg.sandlada-backup" ] || cp "$cfg" "$cfg.sandlada-backup"
+  strip_ssh_block "$cfg"
+  { ssh_block; echo; cat "$cfg"; } >"$cfg.sandlada-tmp" && cat "$cfg.sandlada-tmp" >"$cfg" && rm -f "$cfg.sandlada-tmp"
+  ok "VSCodium: host '$(ssh_alias)' ready (ssh config: $cfg)"
+}
+
+codium_client_remove() {
+  local dir; dir="$(client_ssh_dir 2>/dev/null)" || return 0
+  strip_ssh_block "$dir/config"
+  rm -f "$dir/sandlada/${NAME}_ed25519" "$dir/sandlada/${NAME}_ed25519.pub" "$dir/sandlada/${NAME}_known_hosts"
+}
+
+codium_run() { # args... run the VSCodium CLI (never via the WSL remote extension)
+  local bin; bin="$(codium_bin)" || die "VSCodium not found. Install it from https://vscodium.com"
+  if [[ "$bin" == /mnt/* ]]; then
+    (cd /mnt/c && VSCODE_WSL_EXTENSION_ID=sandlada.none "$bin" "$@")
+  else
+    # shellcheck disable=SC2086
+    $bin "$@"
+  fi
+}
+
+cmd_code() { # [dir under ~, default work]
+  resolve_name; require_cfg
+  codium_on || die "VSCodium access is off for '$NAME'. Turn it on with: make setup NAME=$NAME"
+  ensure_running
+  codium_client_setup >/dev/null
+  if ! codium_run --list-extensions 2>/dev/null | tr -d '\r' | grep -qix "$REMOTE_SSH_EXT"; then
+    info "Installing the Open Remote - SSH extension in VSCodium"
+    codium_run --install-extension "$REMOTE_SSH_EXT" >/dev/null 2>&1 || die "Could not install $REMOTE_SSH_EXT"
+  fi
+  local dir="${1:-work}"; dir="${dir#/home/dev/}"; dir="${dir#/}"
+  info "Opening VSCodium on $(ssh_alias):/home/dev/$dir"
+  codium_run --folder-uri "vscode-remote://ssh-remote+$(ssh_alias)/home/dev/$dir" >/dev/null 2>&1 &
+  disown || true
+  echo "   First connection downloads the VSCodium server into the container (about a minute)."
+}
+
 # ───────────────────────────── commands ─────────────────────────────
 cmd_setup() {
   is_tty || [ "${1:-}" = --defaults ] || die "setup is interactive; run it in a terminal (or use --defaults)"
@@ -446,7 +562,7 @@ cmd_setup() {
 
   local project="" mig=() del=()
   if [ $interactive = 1 ]; then
-    printf '\n\e[1mConfiguring container \e[36m%s\e[0m%s\n' "$NAME" "$([ "$CONFIGURED" = 1 ] && echo ' (existing — current values preselected)')"
+    printf '\n\e[1mConfiguring container \e[36m%s\e[0m%s\n' "$NAME" "$([ "$CONFIGURED" = 1 ] && echo ' (existing: current values preselected)')"
 
     local i opts=()
     for i in "${!OSES[@]}"; do [ "${OSES[i]}" = "$OS" ] && UI_INDEX=$i; done
@@ -463,7 +579,7 @@ cmd_setup() {
     if gpu_available; then
       ui_select "NVIDIA GPU passthrough" "$([ "$GPU" = yes ] && echo 1 || echo 0)" "no" "yes"
       GPU="$([ "$UI_INDEX" = 1 ] && echo yes || echo no)"
-    else GPU=no; warn "No NVIDIA container runtime detected — GPU option unavailable"; fi
+    else GPU=no; warn "No NVIDIA container runtime detected: GPU option unavailable"; fi
 
     ui_select "sudo inside the container" "$([ "$SUDO" = yes ] && echo 0 || echo 1)" \
       "yes  (agents can install system packages)" "no   (stricter: no privilege escalation)"
@@ -478,13 +594,18 @@ cmd_setup() {
     AGENTS=""; for i in "${!cat_names[@]}"; do [ "${UI_CHECKED[i]}" = 1 ] && AGENTS+="${cat_names[i]} "; done
     AGENTS="${AGENTS% }"
 
+    local codium_note="opens with 'make code'"; codium_bin >/dev/null 2>&1 || codium_note="VSCodium not found on this computer yet"
+    ui_select "VSCodium on this computer, connected to the container over SSH ($codium_note)" \
+      "$([ "$CODIUM" = yes ] && echo 1 || echo 0)" "no" "yes"
+    if [ "$UI_INDEX" = 1 ]; then CODIUM=yes; [ -n "$SSH_PORT" ] || SSH_PORT="$(suggest_ssh_port)"; else CODIUM=no; fi
+
     ui_input "Ports to publish on localhost (N, A-B, or host:container)" "$PORTS"; PORTS="$UI_VALUE"
     ui_input "CPU limit (cores, empty = no limit)" "$CPUS"; CPUS="$UI_VALUE"
     ui_input "Memory limit (e.g. 8g, empty = no limit)" "$MEMORY"; MEMORY="$UI_VALUE"
 
     ui_input "Copy a project folder into ~/work? (host path, empty = skip)" ""
     project="${UI_VALUE/#\~/$HOME}"
-    [ -z "$project" ] || [ -e "$project" ] || { warn "Not found: $project — skipping"; project=""; }
+    [ -z "$project" ] || [ -e "$project" ] || { warn "Not found: $project (skipping)"; project=""; }
 
     # Profiles found on this machine
     local -a pnames=() plabels=() ppaths=() ppre=()
@@ -520,16 +641,18 @@ cmd_setup() {
     printf '  VPN: %s\n' "$(use_vpn && echo "$VPN ($VPN_TYPE${VPN_COUNTRIES:+, exit: $VPN_COUNTRIES}) · DNS: local resolver → Quad9 over TLS" || echo "NONE (direct) · DNS: Quad9")"
     printf '  OS: %s   network: %s   GPU: %s   sudo: %s   cpus: %s   memory: %s\n' "$OS" "$NET" "$GPU" "$SUDO" "${CPUS:-∞}" "${MEMORY:-∞}"
     printf '  agents: %s\n  ports: %s\n' "${AGENTS:-(none)}" "$PORTS"
+    printf '  VSCodium: %s\n' "$(codium_on && echo "yes (ssh on localhost:$SSH_PORT, host $(ssh_alias))" || echo no)"
     [ -n "$project" ] && printf '  copy project: %s → ~/work/\n' "$project"
     [ ${#mig[@]} -gt 0 ] && printf '  import profiles: %s\n' "$(for i in "${mig[@]}"; do printf '%s ' "${pnames[i]}"; done)"
     [ ${#del[@]} -gt 0 ] && printf '  \e[33mthen delete locally: %s\e[0m\n' "$(for i in "${del[@]}"; do printf '%s ' "${pnames[i]}"; done)"
     echo
-    ui_confirm "Apply?" y || die "Aborted — nothing changed"
+    ui_confirm "Apply?" y || die "Aborted: nothing changed"
   fi
 
   # Switching VPN on/off changes the network mode, so the box must be recreated
   local had_vpn=0; docker container inspect "$(gname)" >/dev/null 2>&1 && had_vpn=1
   save_cfg; save_vpn
+  codium_on || codium_client_remove
   if exists && { use_vpn && [ $had_vpn = 0 ] || ! use_vpn && [ $had_vpn = 1 ]; }; then docker rm -f "$(cname)" >/dev/null; fi
   bring_up
 
@@ -560,6 +683,7 @@ cmd_setup() {
   echo "   make tui NAME=$NAME     # zellij dashboard with the agent launcher"
   echo "   make shell NAME=$NAME   # plain shell"
   echo "   make ports NAME=$NAME   # browser URLs"
+  if codium_on; then echo "   make code NAME=$NAME    # open VSCodium connected to the container"; fi
   [ "$failed" = 0 ] || warn "Finished with warnings (see above)"
 }
 
@@ -572,7 +696,7 @@ cmd_down()  {
 }
 cmd_vpn() {
   resolve_name; require_cfg
-  use_vpn || { warn "'$NAME' has no VPN — traffic leaves directly from this machine"; return; }
+  use_vpn || { warn "'$NAME' has no VPN: traffic leaves directly from this machine"; return; }
   printf 'VPN provider: %s (%s)   gateway: %s\n' "$VPN" "$VPN_TYPE" \
     "$(docker container inspect -f '{{.State.Health.Status}}' "$(gname)" 2>/dev/null || echo absent)"
   printf 'Exit IP / location: %s\n' "$(vpn_location)"
@@ -667,7 +791,7 @@ cmd_wipe() {
 cmd_destroy() {
   resolve_name; require_cfg
   confirm_name destroy "This permanently DELETES '$NAME': container, home volume and its saved settings."
-  remove_instance_resources; rm -f "$(cfg_file)" "$(vpn_env_file)" "$(wg_conf_file)"
+  remove_instance_resources; codium_client_remove; rm -f "$(cfg_file)" "$(vpn_env_file)" "$(wg_conf_file)"
   ok "Destroyed '$NAME'"
 }
 
@@ -713,7 +837,7 @@ cmd_export() { # [file]
     includes+=" home"
   fi
   if [ "$inc_image" = 1 ]; then
-    info "Saving system snapshot (docker commit + save — this can take a few minutes)"
+    info "Saving system snapshot (docker commit + save: this can take a few minutes)"
     local snap="sandlada-snap:export-$NAME"
     docker commit "$(cname)" "$snap" >/dev/null
     docker save "$snap" | gzip -1 >"$work/image.tar.gz"
@@ -797,6 +921,9 @@ cmd_import() { # file
   local p busy=0
   for p in $(host_ports_of "$PORTS"); do grep -qx "$p" <<<"$(ports_taken_elsewhere)" && { busy=1; break; }; done
   if [ $busy = 1 ]; then PORTS="$(suggest_ports)"; warn "Original ports are busy here; using: $PORTS"; fi
+  if codium_on && grep -qx "$SSH_PORT" <<<"$(ports_taken_elsewhere)"; then
+    SSH_PORT="$(suggest_ssh_port)"; warn "SSH port busy here; VSCodium will use $SSH_PORT"
+  fi
   save_cfg
 
   if [[ " $m_inc " == *" home "* ]]; then
@@ -818,7 +945,7 @@ cmd_import() { # file
 
 cmd_help() {
   cat <<'EOF'
-sandlåda — one isolated container per project for AI coding agents
+sandlåda: one isolated container per project for AI coding agents
 
   make setup [NAME=x]          create or reconfigure a container (interactive)
   make list                    show all containers
@@ -826,6 +953,7 @@ sandlåda — one isolated container per project for AI coding agents
   make shell  [NAME=x]         plain bash shell inside
   make up / down [NAME=x]      start (with firewall) / stop
   make ports  [NAME=x]         browser URLs for published ports
+  make code   [NAME=x] [DIR=work/app]   open VSCodium on this computer, connected to the container
   make cp-in  SRC=path [DEST=dir] [NAME=x]   copy host → container (~/DEST, default ~/work)
   make cp-out SRC=path [DEST=dir] [NAME=x]   copy container → host
   make update [NAME=x]         update agents and mise tools
@@ -854,6 +982,7 @@ main() {
     down|stop) cmd_down ;;
     shell)    cmd_shell ;;
     tui)      cmd_tui ;;
+    code)     cmd_code "$@" ;;
     exec)     cmd_exec "$@" ;;
     ports)    cmd_ports ;;
     list|ls)  cmd_list ;;

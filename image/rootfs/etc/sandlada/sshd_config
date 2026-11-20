@@ -1,0 +1,20 @@
+# SSH server for VSCodium (Open Remote - SSH). Runs as the unprivileged dev user,
+# started by sandlada-sshd. Key login only; published on 127.0.0.1 of the host only.
+Port 2222
+ListenAddress 0.0.0.0
+HostKey /home/dev/.ssh/sandlada_host_ed25519
+PidFile /tmp/sandlada-sshd.pid
+AuthorizedKeysFile /home/dev/.ssh/sandlada_authorized_keys
+PubkeyAuthentication yes
+PasswordAuthentication no
+KbdInteractiveAuthentication no
+UsePAM no
+PermitRootLogin no
+AllowUsers dev
+AllowTcpForwarding local
+AllowAgentForwarding no
+X11Forwarding no
+PermitTunnel no
+GatewayPorts no
+PrintMotd no
+Subsystem sftp internal-sftp

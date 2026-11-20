@@ -1,4 +1,4 @@
-# sandlåda — isolated containers for AI coding agents (one per project).
+# sandlåda: isolated containers for AI coding agents (one per project).
 # NAME can be omitted when only one container exists. See `make help`.
 SHELL := /bin/bash
 SANDLADA := ./sandlada
@@ -7,7 +7,7 @@ SANDLADA_INSTANCE := $(if $(filter command line,$(origin NAME)),$(NAME))
 export SANDLADA_INSTANCE
 
 .DEFAULT_GOAL := help
-.PHONY: help setup list status up down shell tui ports cp-in cp-out update firewall vpn vpn-logs \
+.PHONY: code help setup list status up down shell tui ports cp-in cp-out update firewall vpn vpn-logs \
         rebuild wipe destroy build logs export import
 
 help:            ## Show commands
@@ -30,6 +30,9 @@ shell:           ## Open a bash shell inside
 
 tui:             ## Open the zellij dashboard (agent launcher, shell, monitor)
 	@$(SANDLADA) tui
+
+code:            ## Open VSCodium on this computer, connected to the container: make code [DIR=work/app]
+	@$(SANDLADA) code $(DIR)
 
 ports:           ## Show browser URLs for published ports
 	@$(SANDLADA) ports
