@@ -1,0 +1,878 @@
+#!/usr/bin/env bash
+# sandlåda (Swedish for "sandbox") — isolated Docker containers for AI coding agents. One container per project.
+# Usually driven through the Makefile; run `./sandlada help` for commands.
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "$(readlink -f "$0")")" && pwd)"
+INST_DIR="$ROOT/instances"
+ALLOWLIST="$ROOT/config/allowlist.txt"
+AGENT_SCRIPT="$ROOT/image/rootfs/usr/local/bin/sandlada-agent"
+# shellcheck source=lib/ui.sh
+. "$ROOT/lib/ui.sh"
+TMP_DIRS=()
+RESTART_ON_EXIT=""
+cleanup() {
+  _ui_cursor_on
+  [ ${#TMP_DIRS[@]} -eq 0 ] || rm -rf "${TMP_DIRS[@]}"
+  if [ -n "$RESTART_ON_EXIT" ]; then   # an export failed half-way: bring the container back safely
+    warn "Restarting '$NAME' after the interrupted export"; (bring_up && finish_up) || true
+  fi
+}
+trap cleanup EXIT
+
+OSES=(ubuntu debian fedora arch)
+declare -A BASE_IMAGE=([ubuntu]=ubuntu:26.04 [debian]=debian:trixie [fedora]=fedora:44 [arch]=archlinux:latest)
+NETS=(nolan strict open)
+declare -A NET_DESC=(
+  [nolan]="internet yes · LAN, host machine & cloud-metadata blocked (recommended)"
+  [strict]="only domains in config/allowlist.txt (best for autonomous/YOLO agents)"
+  [open]="unrestricted network access"
+)
+DEFAULT_PORTS="3000-3010 4000 5000 5173 8000 8080 8888"
+GLUETUN_IMAGE="ghcr.io/qdm12/gluetun:latest"
+# label | gluetun provider id ("" = no VPN)
+VPN_PROVIDERS=(
+  "Mullvad|mullvad" "Proton VPN|protonvpn" "NordVPN|nordvpn" "Surfshark|surfshark" "IVPN|ivpn"
+  "AirVPN|airvpn" "Windscribe|windscribe" "Private Internet Access|private internet access"
+  "Custom WireGuard (.conf file)|custom"
+  "None — direct connection (exposes your real IP & location)|"
+)
+
+# name | label | paths relative to $HOME
+PROFILES=(
+  "claude|Claude Code|.claude .claude.json"
+  "codex|Codex|.codex"
+  "gemini|Gemini CLI|.gemini"
+  "opencode|opencode|.config/opencode .local/share/opencode"
+  "aider|Aider|.aider.conf.yml"
+  "copilot|GitHub Copilot CLI|.copilot"
+  "cursor|Cursor Agent|.cursor/cli-config.json .config/cursor"
+  "amp|Amp|.config/amp .local/share/amp"
+  "gh|GitHub CLI login|.config/gh"
+  "git|Git config|.gitconfig"
+)
+
+# ───────────────────────────── helpers ─────────────────────────────
+info() { printf '\e[1;34m==>\e[0m %s\n' "$*"; }
+ok()   { printf '\e[1;32m✓\e[0m %s\n' "$*"; }
+warn() { printf '\e[1;33m!\e[0m %s\n' "$*" >&2; }
+die()  { printf '\e[1;31m✗\e[0m %s\n' "$*" >&2; exit 1; }
+is_tty() { [ -t 0 ] && [ -t 1 ]; }
+
+cname() { echo "sandlada-$NAME"; }
+vname() { echo "sandlada-$NAME-home"; }
+nname() { echo "sandlada-$NAME-net"; }
+gname() { echo "sandlada-$NAME-vpn"; }
+vpn_env_file() { echo "$INST_DIR/$NAME.vpn.env"; }
+wg_conf_file() { echo "$INST_DIR/$NAME.wg0.conf"; }
+use_vpn() { [ -n "$VPN" ]; }
+iname() { echo "${IMAGE:-sandlada:$OS}"; }   # IMAGE is set when restored from an exported snapshot
+cfg_file() { echo "$INST_DIR/$NAME.env"; }
+
+instances() { find "$INST_DIR" -maxdepth 1 -name '*.env' -printf '%f\n' 2>/dev/null | sed 's/\.env$//' | sort; }
+exists()  { docker container inspect "$(cname)" >/dev/null 2>&1; }
+running() { [ "$(docker container inspect -f '{{.State.Running}}' "$(cname)" 2>/dev/null)" = true ]; }
+
+valid_name() { [[ "$1" =~ ^[a-z0-9][a-z0-9_.-]{0,40}$ ]]; }
+
+load_cfg() {
+  OS=ubuntu NET=nolan GPU=no SUDO=yes AGENTS="" PORTS="" CPUS=4 MEMORY=8g VPN="" VPN_TYPE=wireguard VPN_COUNTRIES="" IMAGE=""
+  CONFIGURED=0
+  if [ -f "$(cfg_file)" ]; then
+    # shellcheck disable=SC1090
+    . "$(cfg_file)"; CONFIGURED=1
+  fi
+}
+
+save_cfg() {
+  mkdir -p "$INST_DIR"
+  cat >"$(cfg_file)" <<EOF
+# sandlada instance '$NAME' — edit with: make setup NAME=$NAME
+OS="$OS"
+NET="$NET"
+GPU="$GPU"
+SUDO="$SUDO"
+AGENTS="$AGENTS"
+PORTS="$PORTS"
+CPUS="$CPUS"
+MEMORY="$MEMORY"
+VPN="$VPN"
+VPN_TYPE="$VPN_TYPE"
+VPN_COUNTRIES="$VPN_COUNTRIES"
+IMAGE="$IMAGE"
+EOF
+}
+
+require_cfg() {
+  load_cfg
+  [ "$CONFIGURED" = 1 ] || die "No container named '$NAME'. Create it with: make setup NAME=$NAME"
+}
+
+# Pick the instance: explicit NAME, the only one that exists, or ask.
+resolve_name() {
+  [ -n "${NAME:-}" ] && { valid_name "$NAME" || die "Invalid name '$NAME' (use a-z, 0-9, . _ -)"; return; }
+  local -a list; mapfile -t list < <(instances)
+  case ${#list[@]} in
+    0) die "No containers yet. Create one with: make setup" ;;
+    1) NAME="${list[0]}" ;;
+    *) is_tty || die "Several containers exist (${list[*]}); pass NAME=<name>"
+       ui_select "Which container?" 0 "${list[@]}"; NAME="${list[$UI_INDEX]}" ;;
+  esac
+}
+
+agent_catalog() { # name<TAB>description, parsed from the in-image script (single source of truth)
+  sed -n "/^CATALOG=\$(cat <<'CAT'/,/^CAT\$/p" "$AGENT_SCRIPT" | sed '1d;$d' | awk -F'|' '{print $1 "\t" $2}'
+}
+
+gpu_available() { docker info --format '{{json .Runtimes}}' 2>/dev/null | grep -q nvidia; }
+
+# ───────────────────────────── ports ─────────────────────────────
+# PORTS tokens: "3000", "3000-3010", or host:container forms "3100:3000", "3100-3110:3000-3010"
+expand_range() { local a="${1%-*}" b="${1#*-}"; seq "$a" "$b"; }
+host_part() { [[ "$1" == *:* ]] && echo "${1%%:*}" || echo "$1"; }
+ctr_part()  { [[ "$1" == *:* ]] && echo "${1#*:}"  || echo "$1"; }
+
+host_ports_of() { local t; for t in $1; do expand_range "$(host_part "$t")"; done; }
+
+ports_taken_elsewhere() { # all host ports configured by other instances + listening on this machine
+  local n
+  for n in $(instances); do
+    [ "$n" = "$NAME" ] && continue
+    (unset PORTS; . "$INST_DIR/$n.env"; host_ports_of "${PORTS:-}")
+  done
+  ss -Hltn 2>/dev/null | awk '{print $4}' | sed 's/.*://' || true
+}
+
+offset_ports() { # list offset -> tokens with host ports shifted
+  local t off="$2" out=() h c
+  for t in $1; do
+    c="$(ctr_part "$t")"
+    if [ "$off" -eq 0 ]; then out+=("$c"); continue; fi
+    if [[ "$c" == *-* ]]; then h="$(( ${c%-*} + off ))-$(( ${c#*-} + off ))"; else h=$(( c + off )); fi
+    out+=("$h:$c")
+  done
+  echo "${out[*]}"
+}
+
+suggest_ports() {
+  local taken off cand p clash
+  taken="$(ports_taken_elsewhere | sort -un)"
+  for off in 0 100 200 300 400 500 600 700 800 900; do
+    cand="$(offset_ports "$DEFAULT_PORTS" "$off")"; clash=0
+    for p in $(host_ports_of "$cand"); do grep -qx "$p" <<<"$taken" && { clash=1; break; }; done
+    [ $clash = 0 ] && { echo "$cand"; return; }
+  done
+  echo "$DEFAULT_PORTS"
+}
+
+port_args() { local t; for t in $PORTS; do printf -- '-p\n127.0.0.1:%s:%s\n' "$(host_part "$t")" "$(ctr_part "$t")"; done; }
+
+# ───────────────────────────── docker ─────────────────────────────
+build_image() { # [--fresh]
+  local extra=()
+  [ "${1:-}" = --fresh ] && extra=(--pull --no-cache)
+  info "Building image sandlada:$OS from ${BASE_IMAGE[$OS]}"
+  docker build "${extra[@]}" -t "sandlada:$OS" \
+    --build-arg BASE_IMAGE="${BASE_IMAGE[$OS]}" --build-arg OS="$OS" \
+    -f "$ROOT/image/Dockerfile" "$ROOT/image"
+}
+
+ensure_image() {
+  docker image inspect "$(iname)" >/dev/null 2>&1 && return
+  [ -n "$IMAGE" ] && die "Snapshot image $IMAGE is missing. Re-import the bundle, or run 'make rebuild NAME=$NAME' to go back to the standard image."
+  build_image
+}
+
+ctr_ports_csv() { local t; for t in $PORTS; do expand_range "$(ctr_part "$t")"; done | sort -un | paste -sd, -; }
+
+gw_args() {
+  local -a a=(
+    --name "$(gname)" --hostname "$NAME"
+    --network "$(nname)"
+    --cap-add NET_ADMIN --device /dev/net/tun
+    --restart no
+    --env-file "$(vpn_env_file)"
+    -e TZ=UTC
+    -e FIREWALL_INPUT_PORTS="$(ctr_ports_csv)"
+    -e FIREWALL_OUTBOUND_SUBNETS=
+    -e HTTP_CONTROL_SERVER_ADDRESS=127.0.0.1:8999
+    -e DNS_UPSTREAM_RESOLVER_TYPE=dot -e DNS_UPSTREAM_RESOLVERS=quad9   # local caching resolver → Quad9 over TLS, inside the tunnel
+    -e BLOCK_MALICIOUS=on
+    --label sandlada.name="$NAME" --label sandlada.role=vpn
+  )
+  [ "$VPN" = custom ] && a+=(-v "$(wg_conf_file):/gluetun/wireguard/wg0.conf:ro")
+  mapfile -t -O "${#a[@]}" a < <(port_args)
+  printf '%s\n' "${a[@]}"
+}
+
+gw_hash() { { gw_args; cat "$(vpn_env_file)" "$(wg_conf_file)" 2>/dev/null; docker image inspect -f '{{.Id}}' "$GLUETUN_IMAGE"; } | sha256sum | cut -c1-16; }
+
+run_args() {
+  local -a a=(--name "$(cname)" --init)
+  if use_vpn; then
+    a+=(--network "container:$(gname)")   # all traffic goes through the VPN gateway
+  else
+    a+=(--hostname "$NAME" --network "$(nname)" --dns 9.9.9.9 --dns 149.112.112.112)   # Quad9, not your ISP
+  fi
+  a+=(
+    -v "$(vname):/home/dev"
+    --cap-drop ALL
+    --cap-add CHOWN --cap-add DAC_OVERRIDE --cap-add FOWNER --cap-add FSETID --cap-add KILL
+    --cap-add SETGID --cap-add SETUID --cap-add SETPCAP --cap-add SETFCAP
+    --cap-add NET_BIND_SERVICE --cap-add AUDIT_WRITE
+    --pids-limit 4096
+    --restart no
+    -e SANDLADA_NAME="$NAME" -e SANDLADA_PORTS="$PORTS"
+    --label sandlada.name="$NAME"
+  )
+  [ "$SUDO" = no ] && a+=(--security-opt no-new-privileges)
+  [ -n "$CPUS" ] && a+=(--cpus "$CPUS")
+  [ -n "$MEMORY" ] && a+=(--memory "$MEMORY")
+  [ "$GPU" = yes ] && a+=(--gpus all)
+  use_vpn || mapfile -t -O "${#a[@]}" a < <(port_args)
+  printf '%s\n' "${a[@]}"
+}
+
+config_hash() {
+  { run_args; docker image inspect -f '{{.Id}}' "$(iname)"
+    if use_vpn; then docker container inspect -f '{{.Id}}' "$(gname)" 2>/dev/null || true; fi; } | sha256sum | cut -c1-16
+}
+
+start_gateway() {
+  local hash cur started=0
+  docker image inspect "$GLUETUN_IMAGE" >/dev/null 2>&1 || docker pull -q "$GLUETUN_IMAGE" >/dev/null
+  [ -f "$(vpn_env_file)" ] || die "VPN credentials missing ($(vpn_env_file)). Run: make setup NAME=$NAME"
+  hash="$(gw_hash)"
+  if docker container inspect "$(gname)" >/dev/null 2>&1; then
+    cur="$(docker container inspect -f '{{index .Config.Labels "sandlada.hash"}}' "$(gname)")"
+    [ "$cur" = "$hash" ] || { info "VPN settings changed — recreating gateway"; docker rm -f "$(cname)" "$(gname)" >/dev/null 2>&1 || true; }
+  fi
+  if ! docker container inspect "$(gname)" >/dev/null 2>&1; then
+    local -a args; mapfile -t args < <(gw_args)
+    docker create "${args[@]}" --label sandlada.hash="$hash" "$GLUETUN_IMAGE" >/dev/null
+  fi
+  if [ "$(docker container inspect -f '{{.State.Running}}' "$(gname)")" != true ]; then
+    # the box must re-join the gateway's fresh network namespace
+    running && docker stop -t 2 "$(cname)" >/dev/null
+    docker start "$(gname)" >/dev/null
+  fi
+  info "Waiting for the VPN tunnel…"
+  local i st
+  for i in $(seq 1 45); do
+    st="$(docker container inspect -f '{{.State.Health.Status}}' "$(gname)")"
+    [ "$st" = healthy ] && { ok "VPN connected ($(vpn_location))"; return 0; }
+    sleep 2
+  done
+  docker logs --tail 15 "$(gname)" 2>&1 | sed 's/^/    /' >&2
+  die "VPN did not connect. The container stays offline (kill switch). Check credentials with 'make setup NAME=$NAME' or logs with 'make vpn-logs NAME=$NAME'."
+}
+
+vpn_location() {
+  docker logs "$(gname)" 2>&1 | grep -o 'Public IP address is .*' | tail -1 | sed 's/Public IP address is //' || true
+}
+
+check_ports_free() {
+  local busy=() p
+  for p in $(host_ports_of "$PORTS"); do
+    ss -Hltn "sport = :$p" 2>/dev/null | grep -q . && busy+=("$p")
+  done
+  [ ${#busy[@]} -eq 0 ] || die "Host port(s) already in use: ${busy[*]}. Change PORTS with 'make setup NAME=$NAME' (e.g. 3100-3110:3000-3010)."
+}
+
+create_or_start() {
+  local hash cur
+  docker network inspect "$(nname)" >/dev/null 2>&1 || docker network create "$(nname)" >/dev/null
+  if use_vpn; then
+    docker container inspect "$(gname)" >/dev/null 2>&1 || check_ports_free
+    start_gateway
+  else
+    exists || check_ports_free
+  fi
+  hash="$(config_hash)"
+  if exists; then
+    cur="$(docker container inspect -f '{{index .Config.Labels "sandlada.hash"}}' "$(cname)")"
+    if [ "$cur" != "$hash" ]; then
+      info "Settings or image changed — recreating container (your home volume is kept)"
+      docker rm -f "$(cname)" >/dev/null
+    fi
+  fi
+  if ! exists; then
+    info "Creating container $(cname)"
+    local -a args; mapfile -t args < <(run_args)
+    docker create "${args[@]}" --label sandlada.hash="$hash" "$(iname)" >/dev/null
+  fi
+  running || { docker start "$(cname)" >/dev/null; ok "Started $(cname)"; }
+}
+
+firewall() { # mode
+  docker run --rm -i --network "container:$(cname)" \
+    --cap-drop ALL --cap-add NET_ADMIN --cap-add NET_RAW -u root \
+    --entrypoint /opt/sandlada/firewall.sh "$(iname)" "$1" $(use_vpn && echo vpn) <"$ALLOWLIST" >/dev/null \
+    || die "Failed to apply firewall — refusing to leave the container running unprotected"
+  docker exec -u root "$(cname)" sh -c "mkdir -p /run/sandlada && echo '$1$(use_vpn && echo " · via VPN ($VPN)" || echo " · NO VPN")' > /run/sandlada/net"
+}
+
+dexec() { docker exec -u dev -w /home/dev "$(cname)" "$@"; }
+
+# Start the container with the right firewall; installs use 'nolan' temporarily when strict.
+bring_up() {
+  ensure_image
+  create_or_start
+  firewall "$([ "$NET" = strict ] && echo nolan || echo "$NET")"
+  dexec sandlada-init >/dev/null 2>&1 || dexec sandlada-init
+}
+finish_up() { firewall "$NET"; ok "Firewall: $NET"; }
+
+ensure_running() { require_cfg; running || { bring_up; finish_up; }; }
+
+# ───────────────────────────── profiles ─────────────────────────────
+profile_paths_present() { # "a b" -> present ones
+  local p; for p in $1; do [ -e "$HOME/$p" ] && echo "$p"; done; return 0
+}
+
+count_entries() { find "$@" \( -type f -o -type d \) 2>/dev/null | wc -l; }
+
+copy_profile() { # paths... ; returns non-zero if verification fails
+  local p d
+  tar -C "$HOME" -cf - -- "$@" 2>/dev/null | docker exec -i -u root "$(cname)" tar -C /home/dev -xf - --no-same-owner
+  for p in "$@"; do
+    docker exec -u root "$(cname)" chown -R dev:dev "/home/dev/$p"
+    d="$(dirname "$p")"
+    while [ "$d" != . ]; do docker exec -u root "$(cname)" chown dev:dev "/home/dev/$d"; d="$(dirname "$d")"; done
+    local h c
+    h="$(cd "$HOME" && count_entries "$p")"
+    c="$(docker exec -u dev "$(cname)" sh -c "cd /home/dev && find '$p' \( -type f -o -type d \) | wc -l")"
+    [ "$c" -ge "$h" ] || { warn "Verification failed for ~/$p (host $h entries, container $c)"; return 1; }
+  done
+}
+
+# ───────────────────────────── VPN setup ─────────────────────────────
+PENDING_VPN_ENV=""; PENDING_WG_CONF=""
+
+ui_secret() { # prompt -> UI_VALUE (not echoed)
+  printf '\n' >/dev/tty
+  IFS= read -r -s -p "$(_ui_c '1;36')$1$(_ui_c 0): " UI_VALUE </dev/tty; printf '\n' >/dev/tty
+}
+
+setup_vpn() {
+  local i def=0 labels=() ids=() l id
+  for i in "${!VPN_PROVIDERS[@]}"; do
+    IFS='|' read -r l id <<<"${VPN_PROVIDERS[i]}"; labels+=("$l"); ids+=("$id")
+    [ "$id" = "$VPN" ] && def=$i
+  done
+  [ "$CONFIGURED" = 0 ] && def=0
+  ui_select "VPN for ALL container traffic (kill switch: no VPN = no internet)" "$def" "${labels[@]}"
+  local new="${ids[$UI_INDEX]}"
+  if [ -z "$new" ]; then
+    warn "No VPN: traffic leaves from this machine's IP. DNS still goes to Quad9, not your ISP."
+    VPN=""; return
+  fi
+
+  if [ "$new" = "$VPN" ] && [ -f "$(vpn_env_file)" ]; then
+    ui_select "Keep the saved $l credentials?" 0 "yes, keep them" "no, enter new ones"
+    [ "$UI_INDEX" = 0 ] && return
+  fi
+  VPN="$new"
+
+  local env="VPN_SERVICE_PROVIDER=$VPN"$'\n'
+  if [ "$VPN" = custom ]; then
+    VPN_TYPE=wireguard
+    while true; do
+      ui_input "Path to your WireGuard config (.conf from your VPN provider)" ""
+      local f="${UI_VALUE/#\~/$HOME}"
+      [ -f "$f" ] && grep -q '^\[Interface\]' "$f" && { PENDING_WG_CONF="$f"; break; }
+      warn "Not a WireGuard config file: $f"
+    done
+    env+="VPN_TYPE=wireguard"$'\n'
+  else
+    ui_select "VPN protocol" "$([ "$VPN_TYPE" = openvpn ] && echo 1 || echo 0)" \
+      "WireGuard  (fast; recommended)" \
+      "OpenVPN over TCP  (slower; looks more like HTTPS, harder to block)"
+    if [ "$UI_INDEX" = 0 ]; then
+      VPN_TYPE=wireguard; env+="VPN_TYPE=wireguard"$'\n'
+      ui_secret "WireGuard private key (from your provider's WireGuard config generator)"
+      env+="WIREGUARD_PRIVATE_KEY=$UI_VALUE"$'\n'
+      ui_input "WireGuard address(es), e.g. 10.64.12.34/32 (empty if your provider doesn't need it)" ""
+      [ -n "$UI_VALUE" ] && env+="WIREGUARD_ADDRESSES=$UI_VALUE"$'\n'
+      if [ "$VPN" = airvpn ]; then ui_secret "WireGuard preshared key"; env+="WIREGUARD_PRESHARED_KEY=$UI_VALUE"$'\n'; fi
+    else
+      VPN_TYPE=openvpn; env+="VPN_TYPE=openvpn"$'\n'"OPENVPN_PROTOCOL=tcp"$'\n'
+      ui_input "OpenVPN / service username (not your account login for most providers)" ""
+      env+="OPENVPN_USER=$UI_VALUE"$'\n'
+      ui_secret "OpenVPN / service password"
+      env+="OPENVPN_PASSWORD=$UI_VALUE"$'\n'
+    fi
+    ui_input "Exit country (e.g. Switzerland; empty = any). Pick one where your AI providers work" "$VPN_COUNTRIES"
+    VPN_COUNTRIES="$UI_VALUE"
+    [ -n "$VPN_COUNTRIES" ] && env+="SERVER_COUNTRIES=$VPN_COUNTRIES"$'\n'
+  fi
+  PENDING_VPN_ENV="$env"
+}
+
+save_vpn() {
+  [ -n "$PENDING_VPN_ENV" ] && (umask 077; printf '%s' "$PENDING_VPN_ENV" >"$(vpn_env_file)")
+  [ -n "$PENDING_WG_CONF" ] && (umask 077; cp "$PENDING_WG_CONF" "$(wg_conf_file)")
+  if ! use_vpn; then rm -f "$(vpn_env_file)" "$(wg_conf_file)"; docker rm -f "$(gname)" >/dev/null 2>&1 || true; fi
+  return 0
+}
+
+# ───────────────────────────── commands ─────────────────────────────
+cmd_setup() {
+  is_tty || [ "${1:-}" = --defaults ] || die "setup is interactive; run it in a terminal (or use --defaults)"
+  local interactive=1; [ "${1:-}" = --defaults ] && interactive=0
+
+  # 1. Which container
+  if [ -z "${NAME:-}" ] && [ $interactive = 1 ]; then
+    local -a list opts; mapfile -t list < <(instances)
+    opts=("+ New container" "${list[@]}")
+    if [ ${#list[@]} -gt 0 ]; then ui_select "Create or reconfigure?" 0 "${opts[@]}"; else UI_INDEX=0; fi
+    if [ "$UI_INDEX" = 0 ]; then
+      while true; do
+        ui_input "Name for the new container (e.g. your project name)" "$([ ${#list[@]} = 0 ] && echo main)"
+        NAME="$UI_VALUE"; valid_name "$NAME" && [ ! -f "$(cfg_file)" ] && break
+        warn "Use a-z, 0-9, . _ - and a name not already taken"
+      done
+    else NAME="${list[$((UI_INDEX - 1))]}"; fi
+  fi
+  NAME="${NAME:-main}"; valid_name "$NAME" || die "Invalid name '$NAME'"
+  load_cfg
+  [ -z "$PORTS" ] && PORTS="$(suggest_ports)"
+  # Interactive: preselect what is actually installed (agents may have been changed with `ai`)
+  if [ $interactive = 1 ] && exists && running; then AGENTS="$(dexec sandlada-agent list | xargs)"; fi
+
+  local -a cat_names cat_desc
+  mapfile -t cat_names < <(agent_catalog | cut -f1)
+  mapfile -t cat_desc  < <(agent_catalog | cut -f2)
+
+  local project="" mig=() del=()
+  if [ $interactive = 1 ]; then
+    printf '\n\e[1mConfiguring container \e[36m%s\e[0m%s\n' "$NAME" "$([ "$CONFIGURED" = 1 ] && echo ' (existing — current values preselected)')"
+
+    local i opts=()
+    for i in "${!OSES[@]}"; do [ "${OSES[i]}" = "$OS" ] && UI_INDEX=$i; done
+    local old_os="$OS"
+    ui_select "Operating system" "${UI_INDEX:-0}" "${OSES[@]}"; OS="${OSES[$UI_INDEX]}"
+    if [ -n "$IMAGE" ] && [ "$OS" != "$old_os" ]; then warn "OS changed: the imported system snapshot will be replaced by a fresh $OS image (home is kept)"; IMAGE=""; fi
+
+    opts=(); local def=0
+    for i in "${!NETS[@]}"; do opts+=("$(printf '%-7s %s' "${NETS[i]}" "${NET_DESC[${NETS[i]}]}")"); [ "${NETS[i]}" = "$NET" ] && def=$i; done
+    ui_select "Network access" "$def" "${opts[@]}"; NET="${NETS[$UI_INDEX]}"
+
+    setup_vpn
+
+    if gpu_available; then
+      ui_select "NVIDIA GPU passthrough" "$([ "$GPU" = yes ] && echo 1 || echo 0)" "no" "yes"
+      GPU="$([ "$UI_INDEX" = 1 ] && echo yes || echo no)"
+    else GPU=no; warn "No NVIDIA container runtime detected — GPU option unavailable"; fi
+
+    ui_select "sudo inside the container" "$([ "$SUDO" = yes ] && echo 0 || echo 1)" \
+      "yes  (agents can install system packages)" "no   (stricter: no privilege escalation)"
+    SUDO="$([ "$UI_INDEX" = 0 ] && echo yes || echo no)"
+
+    local pre=() labels=()
+    for i in "${!cat_names[@]}"; do
+      labels+=("$(printf '%-9s %s' "${cat_names[i]}" "${cat_desc[i]}")")
+      [[ " $AGENTS " == *" ${cat_names[i]} "* ]] && pre+=(1) || pre+=(0)
+    done
+    ui_multi "AI agents to install (unticking removes an installed agent)" "${pre[*]}" "${labels[@]}"
+    AGENTS=""; for i in "${!cat_names[@]}"; do [ "${UI_CHECKED[i]}" = 1 ] && AGENTS+="${cat_names[i]} "; done
+    AGENTS="${AGENTS% }"
+
+    ui_input "Ports to publish on localhost (N, A-B, or host:container)" "$PORTS"; PORTS="$UI_VALUE"
+    ui_input "CPU limit (cores, empty = no limit)" "$CPUS"; CPUS="$UI_VALUE"
+    ui_input "Memory limit (e.g. 8g, empty = no limit)" "$MEMORY"; MEMORY="$UI_VALUE"
+
+    ui_input "Copy a project folder into ~/work? (host path, empty = skip)" ""
+    project="${UI_VALUE/#\~/$HOME}"
+    [ -z "$project" ] || [ -e "$project" ] || { warn "Not found: $project — skipping"; project=""; }
+
+    # Profiles found on this machine
+    local -a pnames=() plabels=() ppaths=() ppre=()
+    local entry n l paths present size
+    for entry in "${PROFILES[@]}"; do
+      IFS='|' read -r n l paths <<<"$entry"
+      present="$(profile_paths_present "$paths" | xargs)"
+      [ -z "$present" ] && continue
+      size="$(cd "$HOME" && du -csh $present 2>/dev/null | tail -1 | cut -f1)"
+      pnames+=("$n"); ppaths+=("$present")
+      plabels+=("$(printf '%-20s ~/%s  (%s)' "$l" "${present// /, ~/}" "$size")")
+      [[ " $AGENTS " == *" $n "* ]] && ppre+=(1) || ppre+=(0)
+    done
+    if [ ${#pnames[@]} -gt 0 ]; then
+      ui_multi "Copy existing profiles/logins from this machine into the container" "${ppre[*]}" "${plabels[@]}"
+      for i in "${!pnames[@]}"; do [ "${UI_CHECKED[i]}" = 1 ] && mig+=("$i"); done
+      if [ ${#mig[@]} -gt 0 ]; then
+        local dl=() dz=()
+        for i in "${mig[@]}"; do dl+=("${plabels[i]}"); dz+=(0); done
+        ui_multi "Delete any of these from THIS machine after a verified copy? (default: keep)" "${dz[*]}" "${dl[@]}"
+        for i in "${!mig[@]}"; do [ "${UI_CHECKED[i]}" = 1 ] && del+=("${mig[i]}"); done
+        if [ ${#del[@]} -gt 0 ]; then
+          echo; warn "These will be permanently deleted from this machine once copied:"
+          for i in "${del[@]}"; do echo "    ~/${ppaths[i]// /, ~/}"; done
+          local ans; IFS= read -r -p "Type 'delete' to confirm (anything else keeps them): " ans </dev/tty
+          [ "$ans" = delete ] || { del=(); ok "Keeping local copies"; }
+        fi
+      fi
+    fi
+
+    echo
+    printf '\e[1mSummary for %s\e[0m\n' "$NAME"
+    printf '  VPN: %s\n' "$(use_vpn && echo "$VPN ($VPN_TYPE${VPN_COUNTRIES:+, exit: $VPN_COUNTRIES}) · DNS: local resolver → Quad9 over TLS" || echo "NONE (direct) · DNS: Quad9")"
+    printf '  OS: %s   network: %s   GPU: %s   sudo: %s   cpus: %s   memory: %s\n' "$OS" "$NET" "$GPU" "$SUDO" "${CPUS:-∞}" "${MEMORY:-∞}"
+    printf '  agents: %s\n  ports: %s\n' "${AGENTS:-(none)}" "$PORTS"
+    [ -n "$project" ] && printf '  copy project: %s → ~/work/\n' "$project"
+    [ ${#mig[@]} -gt 0 ] && printf '  import profiles: %s\n' "$(for i in "${mig[@]}"; do printf '%s ' "${pnames[i]}"; done)"
+    [ ${#del[@]} -gt 0 ] && printf '  \e[33mthen delete locally: %s\e[0m\n' "$(for i in "${del[@]}"; do printf '%s ' "${pnames[i]}"; done)"
+    echo
+    ui_confirm "Apply?" y || die "Aborted — nothing changed"
+  fi
+
+  # Switching VPN on/off changes the network mode, so the box must be recreated
+  local had_vpn=0; docker container inspect "$(gname)" >/dev/null 2>&1 && had_vpn=1
+  save_cfg; save_vpn
+  if exists && { use_vpn && [ $had_vpn = 0 ] || ! use_vpn && [ $had_vpn = 1 ]; }; then docker rm -f "$(cname)" >/dev/null; fi
+  bring_up
+
+  if [ -n "$project" ]; then
+    info "Copying $project into ~/work/"
+    NAME="$NAME" cp_in "$project" work
+  fi
+
+  local failed=0
+  for i in "${mig[@]}"; do
+    info "Importing ${pnames[i]} profile"
+    # shellcheck disable=SC2086
+    if copy_profile ${ppaths[i]}; then
+      ok "Imported ~/${ppaths[i]// /, ~/}"
+      if [[ " ${del[*]} " == *" $i "* ]]; then
+        (cd "$HOME" && rm -rf -- ${ppaths[i]}); ok "Deleted local ~/${ppaths[i]// /, ~/}"
+      fi
+    else failed=1; warn "Not deleting ${pnames[i]} locally because the copy could not be verified"; fi
+  done
+
+  info "Syncing agents: ${AGENTS:-(none)}"
+  # shellcheck disable=SC2086
+  dexec bash -lc "sandlada-agent sync $AGENTS" || { failed=1; warn "Some agents failed to install"; }
+  finish_up
+
+  echo
+  ok "Container '$NAME' is ready."
+  echo "   make tui NAME=$NAME     # zellij dashboard with the agent launcher"
+  echo "   make shell NAME=$NAME   # plain shell"
+  echo "   make ports NAME=$NAME   # browser URLs"
+  [ "$failed" = 0 ] || warn "Finished with warnings (see above)"
+}
+
+cmd_up()    { resolve_name; require_cfg; bring_up; finish_up; cmd_ports; }
+cmd_down()  {
+  resolve_name; require_cfg
+  exists && docker stop -t 3 "$(cname)" >/dev/null
+  docker stop -t 3 "$(gname)" >/dev/null 2>&1 || true
+  ok "Stopped $(cname)"
+}
+cmd_vpn() {
+  resolve_name; require_cfg
+  use_vpn || { warn "'$NAME' has no VPN — traffic leaves directly from this machine"; return; }
+  printf 'VPN provider: %s (%s)   gateway: %s\n' "$VPN" "$VPN_TYPE" \
+    "$(docker container inspect -f '{{.State.Health.Status}}' "$(gname)" 2>/dev/null || echo absent)"
+  printf 'Exit IP / location: %s\n' "$(vpn_location)"
+  printf 'DNS: DNS-over-TLS via the tunnel (gluetun) · kill switch: on\n'
+}
+cmd_vpn_logs() { resolve_name; require_cfg; docker logs -f --tail 50 "$(gname)"; }
+cmd_shell() { resolve_name; ensure_running; docker exec -it -e TERM -e COLORTERM -u dev -w /home/dev/work "$(cname)" bash; }
+cmd_tui()   { resolve_name; ensure_running; docker exec -it -e TERM -e COLORTERM -u dev -w /home/dev/work "$(cname)" zellij attach --create sandlada; }
+cmd_exec()  { resolve_name; ensure_running; docker exec -it -u dev -w /home/dev/work "$(cname)" "$@"; }
+cmd_logs()  { resolve_name; docker logs -f "$(cname)"; }
+
+cmd_ports() {
+  resolve_name; load_cfg
+  local t h c
+  echo "Published ports for '$NAME' (localhost only; servers must listen on 0.0.0.0 inside):"
+  for t in $PORTS; do
+    h="$(host_part "$t")"; c="$(ctr_part "$t")"
+    if [ "$h" = "$c" ]; then echo "  http://localhost:$h"; else echo "  http://localhost:$h  → container :$c"; fi
+  done
+}
+
+cmd_list() {
+  local n st
+  printf '%-16s %-8s %-8s %-10s %-10s %-26s %s\n' NAME OS NET VPN STATUS AGENTS PORTS
+  for n in $(instances); do
+    NAME="$n"; load_cfg
+    st="$(docker container inspect -f '{{.State.Status}}' "$(cname)" 2>/dev/null || echo absent)"
+    printf '%-16s %-8s %-8s %-10s %-10s %-26s %s\n' "$n" "$OS" "$NET" "${VPN:-NONE}" "$st" "${AGENTS:--}" "$PORTS"
+  done
+}
+cmd_status() { cmd_list; }
+
+cp_in() { # src dest(relative to ~)
+  local src="${1/#\~/$HOME}" dest="${2:-work}" base
+  [ -e "$src" ] || die "No such file: $src"
+  base="$(basename "$(readlink -f "$src")")"
+  dexec mkdir -p "/home/dev/$dest"
+  docker cp "$src" "$(cname):/home/dev/$dest/" >/dev/null
+  docker exec -u root "$(cname)" chown -R dev:dev "/home/dev/$dest/$base"
+  ok "Copied $src → ~/$dest/$base"
+}
+cmd_cp_in()  { [ -n "${1:-}" ] || die "usage: make cp-in SRC=<host path> [DEST=<dir under ~, default work>]"; resolve_name; ensure_running; cp_in "$1" "${2:-work}"; }
+cmd_cp_out() {
+  [ -n "${1:-}" ] || die "usage: make cp-out SRC=<path under ~ in container> [DEST=<host dir, default .>]"
+  resolve_name; ensure_running
+  local src="$1"; [[ "$src" = /* ]] || src="/home/dev/$src"
+  docker cp "$(cname):$src" "${2:-.}"; ok "Copied $src → ${2:-.}"
+}
+
+cmd_firewall() { resolve_name; require_cfg; running || die "Container is not running"; finish_up; }
+
+cmd_update() {
+  resolve_name; ensure_running
+  [ "$NET" = strict ] && firewall nolan
+  dexec bash -lc 'sandlada-agent update; mise upgrade'
+  finish_up
+}
+
+cmd_rebuild() { # fresh image + recreate container, home volume kept
+  resolve_name; require_cfg
+  [ -n "$IMAGE" ] && { warn "Leaving snapshot image $IMAGE; system-level changes from it are dropped (home is kept)"; IMAGE=""; save_cfg; }
+  build_image --fresh; use_vpn && docker pull -q "$GLUETUN_IMAGE" >/dev/null; bring_up; finish_up
+}
+
+remove_instance_resources() {
+  docker rm -f "$(cname)" >/dev/null 2>&1 || true
+  docker rm -f "$(gname)" >/dev/null 2>&1 || true
+  docker volume rm "$(vname)" >/dev/null 2>&1 || true
+  docker network rm "$(nname)" >/dev/null 2>&1 || true
+}
+
+confirm_name() { # prompt
+  is_tty || die "Refusing to $1 without a terminal to confirm"
+  local ans; IFS= read -r -p "$(printf '\e[1;31m%s\e[0m Type the container name (%s) to confirm: ' "$2" "$NAME")" ans
+  [ "$ans" = "$NAME" ] || die "Aborted"
+}
+
+cmd_wipe() {
+  resolve_name; require_cfg
+  confirm_name wipe "This DELETES everything inside '$NAME' (home, files, logins) and rebuilds it from scratch."
+  remove_instance_resources; ok "Wiped container, home volume and network"
+  IMAGE=""; save_cfg
+  build_image --fresh; use_vpn && docker pull -q "$GLUETUN_IMAGE" >/dev/null
+  bring_up
+  info "Reinstalling agents: ${AGENTS:-(none)}"
+  # shellcheck disable=SC2086
+  dexec bash -lc "sandlada-agent sync $AGENTS" || warn "Some agents failed to install"
+  finish_up
+  ok "Recreated '$NAME' with its saved settings. Run 'make setup NAME=$NAME' to re-import profiles or change options."
+}
+
+cmd_destroy() {
+  resolve_name; require_cfg
+  confirm_name destroy "This permanently DELETES '$NAME': container, home volume and its saved settings."
+  remove_instance_resources; rm -f "$(cfg_file)" "$(vpn_env_file)" "$(wg_conf_file)"
+  ok "Destroyed '$NAME'"
+}
+
+cmd_build() { # build image(s) for OS=<os> or the instance's OS
+  if [ -n "${OS_OVERRIDE:-}" ]; then OS="$OS_OVERRIDE"; else resolve_name; require_cfg; fi
+  [ -n "${BASE_IMAGE[$OS]:-}" ] || die "Unknown OS '$OS' (choose: ${OSES[*]})"
+  build_image "${1:-}"
+}
+
+# ───────────────────────────── export / import ─────────────────────────────
+BUNDLE_VERSION=1
+
+cmd_export() { # [file]
+  resolve_name; require_cfg
+  local inc_home=1 inc_image=1 inc_vpn=0 encrypt=0
+  if is_tty; then
+    local labels=("Home: files, logins, installed agents & tools" "System snapshot: packages installed with sudo (exact replica, larger)")
+    local pre="1 1"
+    use_vpn && { labels+=("VPN credentials"); pre+=" 0"; }
+    ui_multi "What should the bundle contain? (settings are always included)" "$pre" "${labels[@]}"
+    inc_home="${UI_CHECKED[0]}"; inc_image="${UI_CHECKED[1]}"; use_vpn && inc_vpn="${UI_CHECKED[2]}"
+    echo
+    ui_confirm "Encrypt the bundle with a passphrase? (recommended: it contains your logins)" y && encrypt=1
+  fi
+  if [ $encrypt = 1 ]; then SANDLADA_PASS="$(ask_passphrase twice)" || die "No passphrase set"; export SANDLADA_PASS; fi
+  exists || inc_image=0
+
+  local out="${1:-$PWD/$NAME-$(date +%Y%m%d-%H%M).sandlada}"
+  [ $encrypt = 1 ] && [[ "$out" != *.enc ]] && out="$out.enc"
+  local work; work="$(mktemp -d "$(dirname "$(readlink -f "$(dirname "$out")")/x")/.sandlada-export.XXXXXX")"
+  TMP_DIRS+=("$work")
+
+  local was_running=0; running && was_running=1
+  if exists; then info "Stopping '$NAME' for a consistent snapshot"; docker stop -t 3 "$(cname)" >/dev/null; fi
+  [ $was_running = 1 ] && RESTART_ON_EXIT=1
+
+  local includes="settings"
+  grep -v '^IMAGE=' "$(cfg_file)" >"$work/settings.env"
+  if [ "$inc_home" = 1 ]; then
+    info "Saving home volume"
+    docker run --rm -u root -v "$(vname):/home/dev:ro" --network none --entrypoint tar "$(iname)" \
+      --numeric-owner -C /home/dev -czf - . >"$work/home.tar.gz"
+    includes+=" home"
+  fi
+  if [ "$inc_image" = 1 ]; then
+    info "Saving system snapshot (docker commit + save — this can take a few minutes)"
+    local snap="sandlada-snap:export-$NAME"
+    docker commit "$(cname)" "$snap" >/dev/null
+    docker save "$snap" | gzip -1 >"$work/image.tar.gz"
+    docker rmi "$snap" >/dev/null 2>&1 || true
+    echo "$snap" >"$work/image.tag"
+    includes+=" image"
+  fi
+  if [ "$inc_vpn" = 1 ]; then
+    cp "$(vpn_env_file)" "$work/vpn.env"; [ -f "$(wg_conf_file)" ] && cp "$(wg_conf_file)" "$work/wg0.conf"
+    includes+=" vpn"
+  fi
+  printf 'version=%s\nname=%s\nos=%s\ncreated=%s\nincludes=%s\n' \
+    "$BUNDLE_VERSION" "$NAME" "$OS" "$(date -u +%FT%TZ)" "$includes" >"$work/manifest"
+
+  info "Writing bundle"
+  if [ $encrypt = 1 ]; then
+    tar -C "$work" -cf - . | crypt enc -aes-256-cbc -pbkdf2 -iter 600000 -salt -pass env:SANDLADA_PASS >"$out"
+  else
+    tar -C "$work" -cf "$out" .
+  fi
+  chmod 600 "$out"
+  RESTART_ON_EXIT=""
+  [ $was_running = 1 ] && { bring_up; finish_up; }
+  ok "Exported '$NAME' ($includes) → $out ($(du -h "$out" | cut -f1))"
+  echo "   On another computer (with the Sandlada repo cloned): make import FILE=$(basename "$out") [NAME=new-name]"
+}
+
+# openssl from the host if available, otherwise from an sandlada image (no network)
+crypt() { # openssl args... (passphrase in $SANDLADA_PASS)
+  if command -v openssl >/dev/null; then openssl "$@"; return; fi
+  local img; img="$(docker images --format '{{.Repository}}:{{.Tag}}' 'sandlada' | head -1)"
+  [ -n "$img" ] || { OS=ubuntu; build_image >&2; img=sandlada:ubuntu; }
+  docker run --rm -i --network none -e SANDLADA_PASS --entrypoint openssl "$img" "$@"
+}
+
+ask_passphrase() { # [twice]
+  local a b
+  IFS= read -r -s -p "Bundle passphrase: " a </dev/tty; echo >/dev/tty
+  if [ "${1:-}" = twice ]; then
+    IFS= read -r -s -p "Repeat passphrase: " b </dev/tty; echo >/dev/tty
+    [ "$a" = "$b" ] || { echo "Passphrases do not match" >&2; return 1; }
+    [ ${#a} -ge 8 ] || { echo "Use at least 8 characters" >&2; return 1; }
+  fi
+  printf '%s\n' "$a"
+}
+
+cmd_import() { # file
+  local file="${1:-}"; [ -f "$file" ] || die "usage: make import FILE=<bundle> [NAME=new-name]"
+  local work; work="$(mktemp -d "$(dirname "$(readlink -f "$file")")/.sandlada-import.XXXXXX")"
+  TMP_DIRS+=("$work")
+
+  if [ "$(head -c 8 "$file")" = "Salted__" ]; then
+    info "Decrypting bundle"
+    SANDLADA_PASS="$(ask_passphrase)"; export SANDLADA_PASS
+    crypt enc -d -aes-256-cbc -pbkdf2 -iter 600000 -pass env:SANDLADA_PASS <"$file" | tar -C "$work" -xf - 2>/dev/null \
+      || die "Could not decrypt (wrong passphrase?)"
+  else
+    tar -C "$work" -xf "$file"
+  fi
+  [ -f "$work/manifest" ] || die "Not an sandlada bundle: $file"
+  local m_name m_inc
+  m_name="$(sed -n 's/^name=//p' "$work/manifest")"; m_inc="$(sed -n 's/^includes=//p' "$work/manifest")"
+  NAME="${NAME:-$m_name}"; valid_name "$NAME" || die "Invalid name '$NAME'"
+  [ -f "$(cfg_file)" ] && die "A container named '$NAME' already exists here. Import under another name: make import FILE=$file NAME=<new-name>"
+  docker volume inspect "$(vname)" >/dev/null 2>&1 && die "Volume $(vname) already exists; pick another NAME"
+
+  info "Importing '$m_name' as '$NAME' ($m_inc)"
+  mkdir -p "$INST_DIR"
+  cp "$work/settings.env" "$(cfg_file)"
+  load_cfg
+  if [[ " $m_inc " == *" image "* ]]; then
+    info "Loading system snapshot"
+    docker load -q -i "$work/image.tar.gz" >/dev/null
+    IMAGE="sandlada-snap:$NAME"
+    docker tag "$(cat "$work/image.tag")" "$IMAGE"; docker rmi "$(cat "$work/image.tag")" >/dev/null 2>&1 || true
+  fi
+  if [[ " $m_inc " == *" vpn "* ]]; then
+    (umask 077; cp "$work/vpn.env" "$(vpn_env_file)"; [ -f "$work/wg0.conf" ] && cp "$work/wg0.conf" "$(wg_conf_file)"; true)
+  fi
+  # Ports may clash with what's running on this computer
+  local p busy=0
+  for p in $(host_ports_of "$PORTS"); do grep -qx "$p" <<<"$(ports_taken_elsewhere)" && { busy=1; break; }; done
+  if [ $busy = 1 ]; then PORTS="$(suggest_ports)"; warn "Original ports are busy here; using: $PORTS"; fi
+  save_cfg
+
+  if [[ " $m_inc " == *" home "* ]]; then
+    info "Restoring home volume"
+    ensure_image
+    docker volume create "$(vname)" >/dev/null
+    docker run --rm -i -u root -v "$(vname):/home/dev" --network none --entrypoint tar "$(iname)" \
+      --numeric-owner -C /home/dev -xzpf - <"$work/home.tar.gz"
+  fi
+
+  if use_vpn && [ ! -f "$(vpn_env_file)" ]; then
+    warn "This container uses a VPN ($VPN) but the bundle has no credentials."
+    echo "   Enter them with: make setup NAME=$NAME"
+    return 0
+  fi
+  bring_up; finish_up
+  ok "Imported '$NAME'. Open it with: make tui NAME=$NAME"
+}
+
+cmd_help() {
+  cat <<'EOF'
+sandlåda — one isolated container per project for AI coding agents
+
+  make setup [NAME=x]          create or reconfigure a container (interactive)
+  make list                    show all containers
+  make tui    [NAME=x]         zellij dashboard (agents launcher, shell, monitor)
+  make shell  [NAME=x]         plain bash shell inside
+  make up / down [NAME=x]      start (with firewall) / stop
+  make ports  [NAME=x]         browser URLs for published ports
+  make cp-in  SRC=path [DEST=dir] [NAME=x]   copy host → container (~/DEST, default ~/work)
+  make cp-out SRC=path [DEST=dir] [NAME=x]   copy container → host
+  make update [NAME=x]         update agents and mise tools
+  make firewall [NAME=x]       re-apply firewall (refreshes strict allowlist IPs)
+  make vpn [NAME=x]            VPN status and exit location   (make vpn-logs for gateway logs)
+  make rebuild [NAME=x]        rebuild image from scratch, recreate container, keep home
+  make wipe   [NAME=x]         DELETE everything in the container and recreate it fresh
+  make destroy [NAME=x]        DELETE the container, its home and its settings
+  make export [NAME=x] [FILE=out.sandlada]   save container (settings, home, system, VPN) as a bundle
+  make import FILE=bundle [NAME=new]       recreate an exact replica from a bundle (e.g. on another PC)
+  make build OS=<os>           pre-build an image (ubuntu|debian|fedora|arch)
+
+NAME may be omitted when only one container exists.
+EOF
+}
+
+main() {
+  # Instance name comes only from SANDLADA_INSTANCE (set by the Makefile from NAME=...) or -n/--name.
+  # A plain $NAME env var is ignored: WSL and some shells set it to the hostname.
+  NAME="${SANDLADA_INSTANCE:-}"
+  if [ "${1:-}" = -n ] || [ "${1:-}" = --name ]; then NAME="${2:-}"; shift 2; fi
+  local cmd="${1:-help}"; shift || true
+  case "$cmd" in
+    setup)    cmd_setup "$@" ;;
+    up)       cmd_up ;;
+    down|stop) cmd_down ;;
+    shell)    cmd_shell ;;
+    tui)      cmd_tui ;;
+    exec)     cmd_exec "$@" ;;
+    ports)    cmd_ports ;;
+    list|ls)  cmd_list ;;
+    status)   cmd_status ;;
+    logs)     cmd_logs ;;
+    cp-in)    cmd_cp_in "$@" ;;
+    cp-out)   cmd_cp_out "$@" ;;
+    firewall) cmd_firewall ;;
+    vpn)      cmd_vpn ;;
+    vpn-logs) cmd_vpn_logs ;;
+    update)   cmd_update ;;
+    rebuild)  cmd_rebuild ;;
+    wipe)     cmd_wipe ;;
+    destroy)  cmd_destroy ;;
+    build)    cmd_build "$@" ;;
+    export)   cmd_export "$@" ;;
+    import)   cmd_import "$@" ;;
+    help|-h|--help) cmd_help ;;
+    *) die "Unknown command '$cmd' (see ./sandlada help)" ;;
+  esac
+}
+main "$@"

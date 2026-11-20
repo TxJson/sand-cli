@@ -1,0 +1,121 @@
+#!/usr/bin/env bash
+# Manage AI coding agents inside the container (installed into the persistent home volume).
+#   sandlada-agent catalog            all known agents: name<TAB>description
+#   sandlada-agent list               installed agents
+#   sandlada-agent install <a>...     install agents
+#   sandlada-agent remove <a>...      uninstall agents (config/profile dirs are kept)
+#   sandlada-agent sync <a>...        make the installed set exactly <a>... (removes the others)
+#   sandlada-agent update [a...]      update installed (or given) agents
+#   sandlada-agent cmd <a> [yolo]     print the launch command
+set -uo pipefail
+
+# name | description | method | package | binary | autonomous-mode flags
+CATALOG=$(cat <<'CAT'
+claude|Claude Code (Anthropic)|script:https://claude.ai/install.sh|claude|claude|--dangerously-skip-permissions
+codex|Codex CLI (OpenAI)|mise|npm:@openai/codex|codex|--dangerously-bypass-approvals-and-sandbox
+gemini|Gemini CLI (Google)|mise|npm:@google/gemini-cli|gemini|--yolo
+opencode|opencode (sst)|script:https://opencode.ai/install|opencode|opencode|
+aider|Aider|uv|aider-chat|aider|--yes-always
+copilot|GitHub Copilot CLI|mise|npm:@github/copilot|copilot|--allow-all-tools
+cursor|Cursor Agent CLI|script:https://cursor.com/install|cursor-agent|cursor-agent|--force
+amp|Amp (Sourcegraph)|script:https://ampcode.com/install.sh|amp|amp|--dangerously-allow-all
+CAT
+)
+
+field() { # name idx
+  awk -F'|' -v n="$1" -v i="$2" '$1==n {print $i; found=1} END {exit !found}' <<<"$CATALOG"
+}
+known() { field "$1" 1 >/dev/null || { echo "unknown agent: $1 (see: sandlada-agent catalog)" >&2; return 1; }; }
+
+is_installed() {
+  local a="$1" method pkg bin
+  method="$(field "$a" 3)"; pkg="$(field "$a" 4)"; bin="$(field "$a" 5)"
+  case "$method" in
+    mise)    mise ls --global --current 2>/dev/null | awk '{print $1}' | grep -qxF "$pkg" ;;
+    uv)      uv tool list 2>/dev/null | grep -q "^$pkg " ;;
+    script*) [ -x "$HOME/.local/bin/$bin" ] ;;
+  esac
+}
+
+install_one() {
+  local a="$1" method pkg bin
+  known "$a" || return 1
+  is_installed "$a" && { echo "✓ $a already installed"; return 0; }
+  method="$(field "$a" 3)"; pkg="$(field "$a" 4)"; bin="$(field "$a" 5)"
+  echo "==> Installing $a"
+  case "$method" in
+    mise)    mise use --global "$pkg" ;;
+    uv)      uv tool install --python 3.12 "$pkg" ;;
+    script:*) curl -fsSL "${method#script:}" | bash ;;
+  esac || { echo "✗ failed to install $a" >&2; return 1; }
+  # installers that put the binary elsewhere: link it into ~/.local/bin
+  if [[ "$method" == script:* ]] && [ ! -x "$HOME/.local/bin/$bin" ]; then
+    local found; found="$(find "$HOME/.$bin/bin" "$HOME/.local/share" -maxdepth 3 -name "$bin" -type f -perm -u+x 2>/dev/null | head -1)"
+    [ -n "$found" ] && ln -sf "$found" "$HOME/.local/bin/$bin"
+  fi
+  is_installed "$a" || { echo "✗ $a installer finished but '$bin' was not found" >&2; return 1; }
+  echo "✓ $a installed"
+}
+
+remove_one() {
+  local a="$1" method pkg bin
+  known "$a" || return 1
+  is_installed "$a" || { echo "· $a not installed"; return 0; }
+  method="$(field "$a" 3)"; pkg="$(field "$a" 4)"; bin="$(field "$a" 5)"
+  echo "==> Removing $a"
+  case "$method" in
+    mise)   mise unuse --global "$pkg" ;;
+    uv)     uv tool uninstall "$pkg" ;;
+    script:*)
+      rm -f "$HOME/.local/bin/$bin"
+      case "$a" in
+        claude) rm -rf "$HOME/.local/share/claude" ;;
+        cursor) rm -rf "$HOME/.local/share/cursor-agent" ;;
+        opencode) rm -rf "$HOME/.opencode" ;;
+        amp) rm -rf "$HOME/.amp" "$HOME/.local/share/amp" ;;
+      esac ;;
+  esac
+  echo "✓ $a removed (its config/profile in ~ is kept)"
+}
+
+update_one() {
+  local a="$1" method pkg
+  is_installed "$a" || return 0
+  method="$(field "$a" 3)"; pkg="$(field "$a" 4)"
+  echo "==> Updating $a"
+  case "$method" in
+    mise)   mise upgrade "$pkg" ;;
+    uv)     uv tool upgrade "$pkg" ;;
+    script:*)
+      case "$a" in
+        claude) "$HOME/.local/bin/claude" update ;;
+        *)      curl -fsSL "${method#script:}" | bash ;;
+      esac ;;
+  esac
+}
+
+names() { cut -d'|' -f1 <<<"$CATALOG"; }
+
+cmd="${1:-list}"; shift || true
+rc=0
+case "$cmd" in
+  catalog) awk -F'|' '{print $1 "\t" $2}' <<<"$CATALOG" ;;
+  list)    for a in $(names); do is_installed "$a" && echo "$a"; done ;;
+  install) for a in "$@"; do install_one "$a" || rc=1; done ;;
+  remove)  for a in "$@"; do remove_one "$a" || rc=1; done ;;
+  sync)
+    for a in "$@"; do known "$a" || exit 1; done
+    for a in $(names); do
+      if printf '%s\n' "$@" | grep -qxF "$a"; then install_one "$a" || rc=1
+      else is_installed "$a" && { remove_one "$a" || rc=1; }; fi
+    done ;;
+  update)  for a in ${*:-$(names)}; do update_one "$a" || rc=1; done ;;
+  cmd)
+    known "$1" || exit 1
+    c="$(field "$1" 5)"; y="$(field "$1" 6)"
+    [ "${2:-}" = yolo ] && [ -n "$y" ] && c="$c $y"
+    echo "$c" ;;
+  yolo-flag) field "$1" 6 ;;
+  *) sed -n '2,10p' "$0" | sed 's/^# \{0,1\}//'; exit 1 ;;
+esac
+exit $rc

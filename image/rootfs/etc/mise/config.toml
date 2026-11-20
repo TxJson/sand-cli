@@ -1,0 +1,5 @@
+# System-wide mise defaults. Add your own tools with `mise use -g <tool>` (stored in ~/.config/mise).
+[tools]
+node = "lts"
+python = "3.12"
+uv = "latest"

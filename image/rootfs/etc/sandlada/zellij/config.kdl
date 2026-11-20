@@ -1,0 +1,8 @@
+default_layout "dashboard"
+default_shell "bash"
+show_startup_tips false
+show_release_notes false
+pane_frames true
+copy_on_select true
+scroll_buffer_size 50000
+on_force_close "detach"

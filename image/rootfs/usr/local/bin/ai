@@ -1,0 +1,61 @@
+#!/usr/bin/env bash
+# Interactive agent launcher. Inside zellij each agent opens in its own tab.
+set -uo pipefail
+WORKDIR="${AI_WORKDIR:-$HOME/work}"
+
+launch() { # agent mode
+  local a="$1" mode="$2" cmd layout
+  cmd="$(sandlada-agent cmd "$a" "$mode")"
+  if [ -n "${ZELLIJ:-}" ]; then
+    layout="$(mktemp --suffix=.kdl)"
+    cat >"$layout" <<KDL
+layout {
+    pane size=1 borderless=true { plugin location="zellij:tab-bar"; }
+    pane command="bash" cwd="$WORKDIR" close_on_exit=true {
+        args "-ic" "$cmd; echo; read -rp 'Agent exited. Press Enter to close this tab… '"
+    }
+    pane size=2 borderless=true { plugin location="zellij:status-bar"; }
+}
+KDL
+    zellij action new-tab --layout "$layout" --name "$a" --cwd "$WORKDIR"
+    (sleep 5; rm -f "$layout") &
+  else
+    (cd "$WORKDIR" && bash -ic "$cmd")
+  fi
+}
+
+manage() {
+  local -a all installed chosen sel=()
+  mapfile -t all < <(sandlada-agent catalog | cut -f1)
+  mapfile -t installed < <(sandlada-agent list)
+  local csv; csv="$(IFS=,; echo "${installed[*]}")"
+  mapfile -t chosen < <(printf '%s\n' "${all[@]}" | gum choose --no-limit --selected="$csv" \
+      --header "Tick the agents you want installed (space = toggle, enter = apply)")
+  [ $? -ne 0 ] && return
+  gum confirm "Install/remove agents to match: ${chosen[*]:-(none)}?" || return
+  sandlada-agent sync "${chosen[@]}"
+  echo; read -rp "Done. Press Enter… " _
+}
+
+while true; do
+  clear
+  echo -e "\e[1;36mAI agents\e[0m  (work dir: $WORKDIR)\n"
+  mapfile -t installed < <(sandlada-agent list)
+  opts=()
+  for a in "${installed[@]}"; do opts+=("▶ $a"); done
+  opts+=("⚙ Install / remove agents" "↻ Update all agents" "✕ Close menu")
+  [ ${#installed[@]} -eq 0 ] && echo -e "No agents installed yet — choose '⚙ Install / remove agents'.\n"
+  choice="$(gum choose --header "Launch an agent" "${opts[@]}")" || exit 0
+  case "$choice" in
+    "▶ "*)
+      a="${choice#▶ }"; mode=normal
+      if [ -n "$(sandlada-agent yolo-flag "$a")" ]; then
+        m="$(gum choose --header "Mode for $a" "normal (asks before acting)" "autonomous ($(sandlada-agent yolo-flag "$a"))")" || continue
+        [[ "$m" == autonomous* ]] && mode=yolo
+      fi
+      launch "$a" "$mode" ;;
+    "⚙"*) manage ;;
+    "↻"*) sandlada-agent update; read -rp "Press Enter… " _ ;;
+    "✕"*) exit 0 ;;
+  esac
+done

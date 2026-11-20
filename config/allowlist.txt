@@ -1,0 +1,54 @@
+# Domains reachable when an instance uses NET=strict. One per line; '#' comments.
+# Resolved to IPs when the firewall is applied — run `make firewall` to refresh
+# if a service starts failing (CDN addresses rotate).
+
+# Anthropic / Claude Code
+api.anthropic.com
+claude.ai
+console.anthropic.com
+platform.claude.com
+statsig.anthropic.com
+downloads.claude.ai
+storage.googleapis.com
+sentry.io
+
+# OpenAI / Codex
+api.openai.com
+auth.openai.com
+chatgpt.com
+
+# Google / Gemini
+generativelanguage.googleapis.com
+cloudcode-pa.googleapis.com
+oauth2.googleapis.com
+accounts.google.com
+www.googleapis.com
+
+# GitHub (git, gh, Copilot)
+github.com
+api.github.com
+codeload.github.com
+objects.githubusercontent.com
+raw.githubusercontent.com
+release-assets.githubusercontent.com
+api.githubcopilot.com
+api.individual.githubcopilot.com
+
+# Other agents
+cursor.com
+api2.cursor.sh
+ampcode.com
+opencode.ai
+models.dev
+openrouter.ai
+
+# Package registries / runtimes
+registry.npmjs.org
+pypi.org
+files.pythonhosted.org
+nodejs.org
+mise.jdx.dev
+astral.sh
+
+# Needed by the VPN gateway's health check (only used when a VPN is configured)
+cloudflare.com

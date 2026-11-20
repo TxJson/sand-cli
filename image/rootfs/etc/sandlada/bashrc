@@ -1,0 +1,21 @@
+# Interactive shell defaults for sandlada containers.
+case $- in *i*) ;; *) return ;; esac
+
+export PATH="$HOME/.local/bin:$PATH"
+export EDITOR=nvim VISUAL=nvim
+export HISTSIZE=50000 HISTFILESIZE=100000 HISTCONTROL=ignoredups:erasedups
+shopt -s histappend checkwinsize
+
+for f in /usr/share/bash-completion/bash_completion /etc/bash_completion; do
+  [ -r "$f" ] && . "$f" && break
+done
+
+command -v mise     >/dev/null && eval "$(mise activate bash)"
+command -v starship >/dev/null && eval "$(starship init bash)"
+fzf --bash >/dev/null 2>&1 && eval "$(fzf --bash)"
+
+alias ll='ls -lah --color=auto' la='ls -A --color=auto' ls='ls --color=auto'
+alias vim=nvim g=git
+
+# Show the welcome banner in top-level shells (not in every zellij pane)
+[ -z "${ZELLIJ:-}" ] && [ -z "${SANDLADA_MOTD_SHOWN:-}" ] && export SANDLADA_MOTD_SHOWN=1 && sandlada-motd

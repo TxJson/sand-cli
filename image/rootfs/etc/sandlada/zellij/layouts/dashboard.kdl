@@ -1,0 +1,20 @@
+layout {
+    default_tab_template {
+        pane size=1 borderless=true {
+            plugin location="zellij:tab-bar"
+        }
+        children
+        pane size=2 borderless=true {
+            plugin location="zellij:status-bar"
+        }
+    }
+    tab name="home" focus=true {
+        pane split_direction="vertical" {
+            pane name="shell" focus=true size="60%"
+            pane split_direction="horizontal" {
+                pane name="agents" command="ai"
+                pane name="monitor" command="btop" size="45%"
+            }
+        }
+    }
+}
