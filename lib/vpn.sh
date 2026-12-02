@@ -10,9 +10,23 @@ VPN_PROVIDERS=(
 )
 VPN_SECRETS_CHANGED=0
 
-ui_secret() { # prompt -> UI_VALUE (not echoed)
+ui_secret() { # prompt -> UI_VALUE (shown as *, so a paste is visible without revealing it)
+  local c rest
+  UI_VALUE=""
+  printf '\n%s%s%s: ' "$(_ui_c '1;36')" "$1" "$(_ui_c 0)" >/dev/tty
+  while IFS= read -rsn1 c </dev/tty; do
+    case "$c" in
+      "") break ;;                                   # Enter
+      $'\x7f'|$'\b')                                 # Backspace
+        if [ -n "$UI_VALUE" ]; then UI_VALUE="${UI_VALUE%?}"; printf '\b \b' >/dev/tty; fi ;;
+      $'\x15')                                       # Ctrl-U: clear
+        while [ -n "$UI_VALUE" ]; do UI_VALUE="${UI_VALUE%?}"; printf '\b \b' >/dev/tty; done ;;
+      $'\e') IFS= read -rsn5 -t 0.05 rest </dev/tty || true ;;   # arrow keys etc.: ignore
+      [[:cntrl:]]) ;;                                # other control characters (\r from a paste)
+      *) UI_VALUE+="$c"; printf '*' >/dev/tty ;;
+    esac
+  done
   printf '\n' >/dev/tty
-  IFS= read -r -s -p "$(_ui_c '1;36')$1$(_ui_c 0): " UI_VALUE </dev/tty; printf '\n' >/dev/tty
 }
 
 valid_wg_key() { [[ "$1" =~ ^[A-Za-z0-9+/]{42}[AEIMQUYcgkosw480]=$ ]]; }   # 32 bytes, base64

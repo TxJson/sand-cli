@@ -92,3 +92,22 @@ class InputTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class SecretTests(unittest.TestCase):
+    KEY = b"yAnz5TF+lXXJte14tji3zlMNq+hd2rYUIgJBgB3fBmk="
+
+    def snippet(self):
+        return '. lib/vpn.sh; ui_secret "Key"; echo "RESULT $UI_VALUE"'
+
+    def test_paste_shows_stars_not_the_key(self):
+        out = drive(self.snippet(), [self.KEY, ENTER])
+        self.assertEqual(result(out), self.KEY.decode())
+        self.assertIn("*" * len(self.KEY), out)
+        self.assertNotIn(self.KEY.decode(), out.split("RESULT")[0])
+
+    def test_backspace_and_clear(self):
+        out = drive(self.snippet(), [b"abc", b"\x7f", b"d", ENTER])
+        self.assertEqual(result(out), "abd")
+        out = drive(self.snippet(), [b"wrong", b"\x15", b"ok", ENTER])
+        self.assertEqual(result(out), "ok")
