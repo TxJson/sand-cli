@@ -44,9 +44,9 @@ cmd_list() {
 cp_in() { # src dest(relative to ~)
   local src="${1/#\~/$HOME}" dest="${2:-work}" base
   [ -e "$src" ] || die "No such file: $src"
-  base="$(basename "$(realpath_f "$src")")"
+  local real; real="$(realpath_f "$src")"; base="$(basename "$real")"
   dexec mkdir -p "/home/dev/$dest"
-  docker cp "$src" "$(cname):/home/dev/$dest/" >/dev/null
+  docker cp "$real" "$(cname):/home/dev/$dest/" >/dev/null
   docker exec -u root "$(cname)" chown -R dev:dev "/home/dev/$dest/$base"
   ok "Copied $src → ~/$dest/$base"
 }
