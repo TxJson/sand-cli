@@ -1,6 +1,7 @@
 # Debian, Ubuntu and derivatives (Mint, Pop!_OS, ...)
+# libatomic: Node.js (installed by mise) needs it since v26
 REQUIRED="bash ca-certificates curl git sudo iproute2 iptables openssh-server openssh-client procps psmisc
-  tar gzip xz-utils unzip less locales tzdata"
+  tar gzip xz-utils unzip less locales tzdata libatomic1"
 OPTIONAL="bash-completion build-essential wget git-lfs iputils-ping zip bzip2 file nano neovim ripgrep fd-find
   bat fzf jq tree htop btop tmux pkg-config libssl-dev openssl zlib1g-dev python3 gnupg dnsutils rsync gh man-db"
 
