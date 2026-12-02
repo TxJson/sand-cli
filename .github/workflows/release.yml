@@ -1,7 +1,7 @@
 name: Release
 
 # Manual only: Actions > Release > Run workflow. Publishes VERSION if it isn't released yet.
-# Tick "dry run" to run all of CI (which builds unsigned packages and test-installs them on
+# Tick "dry run" to run CI's tests (which build unsigned packages and test-install them on
 # Linux, macOS and Windows) without publishing anything.
 # A real release needs the 'release' environment with secrets RELEASE_GPG_PRIVATE_KEY and
 # RELEASE_GPG_PASSPHRASE (see scripts/release-key.sh) and keys/sand-release.asc committed.
@@ -37,7 +37,7 @@ jobs:
           latest="$(git tag -l 'v*' | sort -V | tail -1)"
           echo "version=$v" >>"$GITHUB_OUTPUT"
           if [ "${{ inputs.dry_run }}" = true ]; then
-            echo "::notice::Dry run for v$v: all of CI runs, including unsigned package installs; nothing is published"
+            echo "::notice::Dry run for v$v: CI's tests run, including unsigned package installs; nothing is published"
             echo "publish=false" >>"$GITHUB_OUTPUT"; exit 0
           fi
           if git rev-parse -q --verify "refs/tags/v$v" >/dev/null; then
@@ -52,7 +52,7 @@ jobs:
           echo "::notice::Will publish v$v (latest release: ${latest:-none})"
 
   ci:
-    # every test: lint, unit/installer/UI tests, unsigned package installs on Linux, macOS and
+    # every test (CI without lint): unit/installer/UI tests, unsigned package installs on Linux, macOS and
     # Windows, and an image build + end-to-end check per distro
     needs: version
     if: needs.version.outputs.publish == 'true' || inputs.dry_run

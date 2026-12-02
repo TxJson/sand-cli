@@ -16,6 +16,8 @@ concurrency:
 
 jobs:
   lint:
+    # Not when Release runs CI: a release only needs the tests (github.workflow is then "Release")
+    if: github.workflow == 'CI'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -40,6 +42,8 @@ jobs:
   dist:
     # The release files and packages, unsigned, for the install tests below
     needs: [lint, test]
+    # lint is skipped when Release runs CI
+    if: ${{ !cancelled() && needs.test.result == 'success' && (needs.lint.result == 'success' || needs.lint.result == 'skipped') }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -67,7 +71,8 @@ jobs:
 
   images:
     # Slow (a full image per distro): pull requests, main, manual runs and releases only
-    if: github.event_name != 'push' || github.ref == 'refs/heads/main'
+    # (lint is skipped when Release runs CI)
+    if: ${{ (github.event_name != 'push' || github.ref == 'refs/heads/main') && !cancelled() && needs.test.result == 'success' && (needs.lint.result == 'success' || needs.lint.result == 'skipped') }}
     needs: [lint, test]
     runs-on: ubuntu-latest
     strategy:
