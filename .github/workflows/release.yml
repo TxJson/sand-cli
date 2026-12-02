@@ -1,7 +1,8 @@
 name: Release
 
 # Manual only: Actions > Release > Run workflow. Publishes VERSION if it isn't released yet.
-# Tick "dry run" to build unsigned packages and test-install them without publishing anything.
+# Tick "dry run" to run all of CI (which builds unsigned packages and test-installs them on
+# Linux, macOS and Windows) without publishing anything.
 # A real release needs the 'release' environment with secrets RELEASE_GPG_PRIVATE_KEY and
 # RELEASE_GPG_PASSPHRASE (see scripts/release-key.sh) and keys/sand-release.asc committed.
 on:
@@ -36,7 +37,7 @@ jobs:
           latest="$(git tag -l 'v*' | sort -V | tail -1)"
           echo "version=$v" >>"$GITHUB_OUTPUT"
           if [ "${{ inputs.dry_run }}" = true ]; then
-            echo "::notice::Dry run for v$v: packages are built unsigned and test-installed, nothing is published"
+            echo "::notice::Dry run for v$v: all of CI runs, including unsigned package installs; nothing is published"
             echo "publish=false" >>"$GITHUB_OUTPUT"; exit 0
           fi
           if git rev-parse -q --verify "refs/tags/v$v" >/dev/null; then
@@ -51,7 +52,8 @@ jobs:
           echo "::notice::Will publish v$v (latest release: ${latest:-none})"
 
   ci:
-    # every test: lint, unit/installer/UI tests, and an image build + end-to-end check per distro
+    # every test: lint, unit/installer/UI tests, unsigned package installs on Linux, macOS and
+    # Windows, and an image build + end-to-end check per distro
     needs: version
     if: needs.version.outputs.publish == 'true' || inputs.dry_run
     uses: ./.github/workflows/ci.yml
@@ -78,79 +80,14 @@ jobs:
       - uses: actions/upload-artifact@v4
         with: { name: dist, path: dist/, if-no-files-found: error }
 
-  build-dry:
-    # dry run: the same files, unsigned, without the release environment
-    needs: [version, ci]
-    if: inputs.dry_run
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - name: Release files and packages (unsigned)
-        run: |
-          scripts/dist.sh
-          scripts/packages.sh
-      - uses: actions/upload-artifact@v4
-        with: { name: dist, path: dist/, if-no-files-found: error }
-
-  test-linux:
-    needs: [build, build-dry]
-    if: always() && (needs.build.result == 'success' || needs.build-dry.result == 'success')
-    runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { image: "fedora:44",     install: "dnf -yq install --setopt=install_weak_deps=False /dist/*.noarch.rpm && rpm --import /dist/sand-release.asc && rpm -K /dist/*.noarch.rpm" }
-          - { image: "ubuntu:26.04",  install: "apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -yqq /dist/*_all.deb" }
-          - { image: "debian:trixie", install: "apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -yqq /dist/*_all.deb" }
-          - { image: "archlinux:latest", install: "pacman -Sy --noconfirm >/dev/null && pacman-key --init && pacman-key --add /dist/sand-release.asc && pacman-key --lsign-key $(gpg --with-colons --import-options show-only --import /dist/sand-release.asc | awk -F: '$1==\"fpr\"{print $10;exit}') && pacman -U --noconfirm /dist/*.pkg.tar.zst" }
-          - { image: "ubuntu:26.04",  install: "apt-get update -qq && apt-get install -yqq curl gnupg tar >/dev/null && if [ -f /dist/SHA256SUMS.asc ]; then SAND_RELEASE_DIR=/dist bash /dist/install.sh; else echo 'dry run: unsigned, installing the tarball unverified'; SAND_TARBALL=$(ls /dist/sand-cli-*.tar.gz) bash /dist/install.sh; fi && ln -s /root/.local/bin/sand /usr/local/bin/sand" }
-    steps:
-      - uses: actions/download-artifact@v4
-        with: { name: dist, path: dist }
-      - name: Install in ${{ matrix.image }}
-        env:
-          INSTALL: ${{ matrix.install }}
-        run: |
-          # shellcheck disable=SC2016  # expanded inside the container
-          printf '%s\n' 'set -e' "$INSTALL" 'sand help >/dev/null' 'echo "installed: $(sand version)"' >"$RUNNER_TEMP/t.sh"
-          docker run --rm -v "$PWD/dist:/dist:ro" -v "$RUNNER_TEMP/t.sh:/t.sh:ro" "${{ matrix.image }}" sh /t.sh
-
-  test-macos:
-    needs: [build, build-dry]
-    if: always() && (needs.build.result == 'success' || needs.build-dry.result == 'success')
-    runs-on: macos-latest
-    steps:
-      - uses: actions/download-artifact@v4
-        with: { name: dist, path: dist }
-      - name: brew install from the release files
-        run: |
-          tarball="$(ls "$PWD"/dist/sand-cli-*.tar.gz)"
-          # Homebrew only installs formulae from taps: use a local one, and the local tarball
-          # (the formula points at the release, which isn't published yet)
-          brew tap-new --no-git local/sandtest
-          f="$(brew --repository local/sandtest)/Formula/sand-cli.rb"
-          sed "s#^  url \".*\"#  url \"file://$tarball\"#" dist/sand-cli.rb >"$f"
-          brew install local/sandtest/sand-cli
-          sand version
-          brew test local/sandtest/sand-cli
-
-  test-windows:
-    needs: [build, build-dry]
-    if: always() && (needs.build.result == 'success' || needs.build-dry.result == 'success')
-    runs-on: windows-latest
-    steps:
-      - uses: actions/download-artifact@v4
-        with: { name: dist, path: dist }
-      - name: install.ps1 parses and plans the install
-        shell: pwsh
-        run: |
-          ./dist/install.ps1 -DryRun
-          Expand-Archive dist/sand-cli-*-windows.zip -DestinationPath zip
-          if (-not (Test-Path zip/sand-cli/install.ps1)) { throw "zip has no install.ps1" }
+  install:
+    # the signed files, installed on Linux, macOS and Windows before anything is published
+    needs: build
+    uses: ./.github/workflows/install-tests.yml
+    with: { artifact: dist }
 
   publish:
-    needs: [version, test-linux, test-macos, test-windows]
+    needs: [version, install]
     if: needs.version.outputs.publish == 'true'
     runs-on: ubuntu-latest
     environment: release

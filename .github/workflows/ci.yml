@@ -37,6 +37,25 @@ jobs:
       - name: Unit, installer and terminal UI tests
         run: make test
 
+  dist:
+    # The release files and packages, unsigned, for the install tests below
+    needs: [lint, test]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Release files and packages (unsigned)
+        run: |
+          scripts/dist.sh
+          scripts/packages.sh
+      - uses: actions/upload-artifact@v4
+        with: { name: dist-unsigned, path: dist/, if-no-files-found: error }
+
+  install:
+    # Install on Linux (rpm, deb, pacman, install.sh), macOS (Homebrew) and Windows (install.ps1)
+    needs: dist
+    uses: ./.github/workflows/install-tests.yml
+    with: { artifact: dist-unsigned }
+
   images:
     # Slow (a full image per distro): pull requests, main, manual runs and releases only
     if: github.event_name != 'push' || github.ref == 'refs/heads/main'
