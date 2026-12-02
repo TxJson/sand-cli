@@ -1,10 +1,31 @@
 name: Release
 
-# Manual: Actions → Release → Run workflow. Publishes VERSION if it hasn't been released yet.
+# Run by hand (Actions > Release > Run workflow) to publish VERSION if it isn't released yet.
 # Needs the 'release' environment with secrets RELEASE_GPG_PRIVATE_KEY and RELEASE_GPG_PASSPHRASE
 # (see scripts/release-key.sh) and keys/sand-release.asc committed.
+# Pushes and pull requests that touch the release files run a dry run: unsigned packages are
+# built and test-installed, and nothing is published.
 on:
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/release.yml
+      - packaging/**
+      - scripts/dist.sh
+      - scripts/packages.sh
+      - scripts/sign.sh
+      - scripts/sums.sh
+      - install.sh
+  pull_request:
+    paths:
+      - .github/workflows/release.yml
+      - packaging/**
+      - scripts/dist.sh
+      - scripts/packages.sh
+      - scripts/sign.sh
+      - scripts/sums.sh
+      - install.sh
 
 permissions:
   contents: read
@@ -29,6 +50,10 @@ jobs:
           [[ "$v" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::VERSION '$v' is not X.Y.Z"; exit 1; }
           latest="$(git tag -l 'v*' | sort -V | tail -1)"
           echo "version=$v" >>"$GITHUB_OUTPUT"
+          if [ "$GITHUB_EVENT_NAME" != workflow_dispatch ]; then
+            echo "::notice::Dry run for v$v: packages are built unsigned and test-installed, nothing is published"
+            echo "publish=false" >>"$GITHUB_OUTPUT"; exit 0
+          fi
           if git rev-parse -q --verify "refs/tags/v$v" >/dev/null; then
             echo "::notice::v$v is already released. Bump VERSION (make bump) to publish a new release."
             echo "publish=false" >>"$GITHUB_OUTPUT"; exit 0
@@ -41,8 +66,9 @@ jobs:
           echo "::notice::Will publish v$v (latest release: ${latest:-none})"
 
   ci:
+    # every test: lint, unit/installer/UI tests, and an image build + end-to-end check per distro
     needs: version
-    if: needs.version.outputs.publish == 'true'
+    if: needs.version.outputs.publish == 'true' || github.event_name != 'workflow_dispatch'
     uses: ./.github/workflows/ci.yml
 
   build:
@@ -66,8 +92,23 @@ jobs:
       - uses: actions/upload-artifact@v4
         with: { name: dist, path: dist/, if-no-files-found: error }
 
+  build-dry:
+    # pushes and pull requests: the same files, unsigned, without the release environment
+    needs: [version, ci]
+    if: github.event_name != 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Release files and packages (unsigned)
+        run: |
+          scripts/dist.sh
+          scripts/packages.sh
+      - uses: actions/upload-artifact@v4
+        with: { name: dist, path: dist/, if-no-files-found: error }
+
   test-linux:
-    needs: build
+    needs: [build, build-dry]
+    if: always() && (needs.build.result == 'success' || needs.build-dry.result == 'success')
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -77,7 +118,7 @@ jobs:
           - { image: "ubuntu:26.04",  install: "apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -yqq /dist/*_all.deb" }
           - { image: "debian:trixie", install: "apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -yqq /dist/*_all.deb" }
           - { image: "archlinux:latest", install: "pacman -Sy --noconfirm >/dev/null && pacman-key --init && pacman-key --add /dist/sand-release.asc && pacman-key --lsign-key $(gpg --with-colons --import-options show-only --import /dist/sand-release.asc | awk -F: '$1==\"fpr\"{print $10;exit}') && pacman -U --noconfirm /dist/*.pkg.tar.zst" }
-          - { image: "ubuntu:26.04",  install: "apt-get update -qq && apt-get install -yqq curl gnupg tar >/dev/null && SAND_RELEASE_DIR=/dist bash /dist/install.sh && ln -s /root/.local/bin/sand /usr/local/bin/sand" }
+          - { image: "ubuntu:26.04",  install: "apt-get update -qq && apt-get install -yqq curl gnupg tar >/dev/null && if [ -f /dist/SHA256SUMS.asc ]; then SAND_RELEASE_DIR=/dist bash /dist/install.sh; else echo 'dry run: unsigned, installing the tarball unverified'; SAND_TARBALL=$(ls /dist/sand-cli-*.tar.gz) bash /dist/install.sh; fi && ln -s /root/.local/bin/sand /usr/local/bin/sand" }
     steps:
       - uses: actions/download-artifact@v4
         with: { name: dist, path: dist }
@@ -90,7 +131,8 @@ jobs:
           docker run --rm -v "$PWD/dist:/dist:ro" -v "$RUNNER_TEMP/t.sh:/t.sh:ro" "${{ matrix.image }}" sh /t.sh
 
   test-macos:
-    needs: build
+    needs: [build, build-dry]
+    if: always() && (needs.build.result == 'success' || needs.build-dry.result == 'success')
     runs-on: macos-latest
     steps:
       - uses: actions/download-artifact@v4
@@ -108,7 +150,8 @@ jobs:
           brew test local/sandtest/sand-cli
 
   test-windows:
-    needs: build
+    needs: [build, build-dry]
+    if: always() && (needs.build.result == 'success' || needs.build-dry.result == 'success')
     runs-on: windows-latest
     steps:
       - uses: actions/download-artifact@v4
@@ -122,6 +165,7 @@ jobs:
 
   publish:
     needs: [version, test-linux, test-macos, test-windows]
+    if: needs.version.outputs.publish == 'true'
     runs-on: ubuntu-latest
     environment: release
     permissions:

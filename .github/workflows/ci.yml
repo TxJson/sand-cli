@@ -9,9 +9,10 @@ on:
 permissions:
   contents: read
 
+# When Release calls this workflow, github.workflow is "Release": never cancel those runs
 concurrency:
-  group: ci-${{ github.ref }}-${{ github.event_name }}
-  cancel-in-progress: ${{ github.event_name != 'workflow_call' }}
+  group: ci-${{ github.workflow }}-${{ github.ref }}-${{ github.event_name }}
+  cancel-in-progress: ${{ github.workflow == 'CI' }}
 
 jobs:
   lint:
