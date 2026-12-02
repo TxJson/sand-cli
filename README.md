@@ -1,14 +1,21 @@
-<img src="assets/sand-128.png" width="96" align="right" alt="sand icon">
+<p align="center">
+  <img src="assets/sand-128.png" width="112" alt="">
+</p>
 
-# sand
+<h1 align="center">sand CLI</h1>
 
-Isolated Docker containers for AI coding agents (Claude Code, Codex, Gemini CLI, opencode, Aider,
-Copilot CLI, Cursor Agent, Amp): **one container per project**, optionally with all traffic through a VPN.
-Released as **sand-cli**; the command is `sand`.
+<p align="center">
+  Isolated Docker containers for AI coding agents, <b>one container per project</b>,<br>
+  optionally with all traffic through a VPN.
+</p>
+
+sand CLI runs Claude Code, Codex, Gemini CLI, opencode, Aider, Copilot CLI, Cursor Agent and Amp in
+containers that can't see your files, your network or each other. It is released as **sand-cli**;
+the command is `sand`.
 
 ## Install
 
-sand needs **Docker**: Docker Engine on Linux, Docker Desktop or OrbStack on macOS, Docker Desktop
+sand CLI needs **Docker**: Docker Engine on Linux, Docker Desktop or OrbStack on macOS, Docker Desktop
 with WSL integration on Windows. The Linux packages install Docker for you as a dependency.
 Every release is GPG-signed, and the installers check the signature before installing anything.
 
@@ -36,7 +43,7 @@ brew tap TxJson/sand-cli https://github.com/TxJson/sand-cli
 brew install sand-cli
 ```
 
-**Windows (PowerShell):** sand runs inside WSL2.
+**Windows (PowerShell):** sand CLI runs inside WSL2.
 1. In an **administrator** PowerShell: `wsl --install`, then restart.
 2. Install Docker Desktop and turn on *Settings → Resources → WSL integration* for your distro.
 3. In a normal PowerShell window:
@@ -49,47 +56,47 @@ Each release page has the exact commands for that version, and how to verify dow
 Until the first release exists, `install.sh` installs the development version from `main` (unsigned).
 
 **Update:** `sand self-update` (or `brew upgrade sand-cli`).
-**Uninstall:** `bash ~/.local/share/sand-cli/install.sh --uninstall` for the one-line install, your
-package manager for packages, or `install.ps1 -Uninstall` on Windows. Containers and `~/.config/sand` are kept.
+**Uninstall:** `sand uninstall` removes sand CLI the way it was installed (installer, package or Homebrew).
+Your containers and settings are kept; `sand uninstall --purge` deletes those too.
 
 ## Quick start
 
 ```
 sand setup          # create a container (or reconfigure one), interactive
-sand tui            # zellij dashboard: shell · agent launcher · btop
+sand tui            # zellij dashboard: shell · agent launcher · monitor
+sand code           # open your editor connected to the container
 sand list           # all containers
-sand help           # everything else
+sand help           # every command
 ```
 `-n <container>` selects a container; it can be left out when only one exists.
-
-**Working on sand itself:** clone the repo and run `make dev-install` (links `~/.local/bin/sand` to
-the checkout), then `make` lists the development targets (tests, lint, image builds, releases).
 
 ## What you get
 
 | | |
 |---|---|
-| **OS** | ubuntu 26.04, debian 13, fedora 44 or arch, chosen per container in setup |
-| **Tools** | git, gh, mise (node LTS, python 3.12, uv), ripgrep, fd, bat, fzf, jq, neovim, btop, tmux, zellij, gum, starship, build tools |
-| **Agents** | none by default; tick them in `make setup`; re-run setup to add/remove. Inside: `ai` menu or `sandlada-agent install/remove/update` |
-| **Dashboard** | `make tui` → zellij session `sandlada` (detach `Ctrl-o d`, it keeps running). Agents launched from the menu open in their own tab, optionally in autonomous mode |
-| **GPU** | optional NVIDIA passthrough (`--gpus all`) |
+| **OS** | Ubuntu, Debian, Fedora, Rocky, Alma, Arch or Alpine (experimental), with a version of your choice, or any Docker image. Chosen per container in `sand setup` |
+| **Tools** | git, gh, mise (node LTS, python, uv), ripgrep, fd, bat, fzf, jq, neovim, btop, tmux, zellij, gum, starship, build tools |
+| **Agents** | none by default; tick them in `sand setup`, re-run it to add or remove. Inside: the `ai` menu or `sand-agent install/remove/update` |
+| **Dashboard** | `sand tui` → zellij session `sand` (detach with `Ctrl-o d`, it keeps running). Agents launched from the menu open in their own tab, optionally in autonomous mode |
+| **Editors** | VS Code, VSCodium, Cursor, Zed, JetBrains or anything else that connects over SSH |
+| **GPU** | optional NVIDIA passthrough (needs the NVIDIA container toolkit) |
 
 ## Isolation
 
 * **No host files.** Nothing from your machine is mounted. `~` (`/home/dev`) is a Docker volume private
   to the container. Move files explicitly:
-  `make cp-in SRC=~/code/app` (→ `~/work/app`), `make cp-out SRC=work/app DEST=~/out`.
+  `sand cp-in ~/code/app` (→ `~/work/app`), `sand cp-out work/app ~/out`.
 * No Docker socket, most Linux capabilities dropped, CPU/memory/pid limits.
   `sudo` works inside (optional; "no" sets `no-new-privileges`).
 * **Firewall** (applied from a separate helper container; the container never holds `NET_ADMIN`,
   so even `sudo` inside can't change it):
-  * `nolan` (default) - internet yes; LAN, your host/Windows, and cloud-metadata IPs blocked
-  * `strict` - only the domains and IP ranges in `config/allowlist.txt` (+ DNS). Domains are resolved to IPs, so `make firewall` refreshes them
-  * `open` - no restrictions
+  * `nolan` (default): internet yes; LAN, your host/Windows, and cloud-metadata IPs blocked
+  * `strict`: only the domains and IP ranges in the allowlist (+ DNS). Copy `config/allowlist.txt` to
+    `~/.config/sand/allowlist.txt` to edit it. Domains are resolved to IPs, so `sand firewall` refreshes them
+  * `open`: no restrictions
 * **Browser access**: ports are published on `127.0.0.1` only (reachable from Windows browsers via WSL
   localhost forwarding). Servers inside must listen on `0.0.0.0`. Each container gets its own non-clashing
-  host ports: `make ports` lists them (e.g. `localhost:3100 → container :3000`).
+  host ports: `sand ports` lists them (e.g. `localhost:3100 → container :3000`).
 
 ## VPN & DNS
 
@@ -102,36 +109,43 @@ has no network of its own: it lives inside the gateway's network namespace, so:
 * the container's timezone is UTC and its locale neutral; VPN credentials stay in the gateway and are
   never visible to the agents
 * supported in setup: Mullvad, Proton, NordVPN, Surfshark, IVPN, AirVPN, Windscribe, PIA, or any WireGuard
-  `.conf`. Credentials are stored in `instances/<name>.vpn.env` (mode 600, git-ignored)
-* `make vpn` shows the exit IP/location, `make vpn-logs` the gateway logs, `make vpn-ping [HOST=x]` pings through the tunnel
+  `.conf`. Setup tests the connection before building anything.
+* **Credentials are never stored in a readable file.** They go into your system keyring (GNOME Keyring /
+  KWallet via libsecret, the macOS Keychain, or Windows DPAPI under WSL), or a passphrase-encrypted file
+  when there is no keyring. They are written to a private runtime folder only while the gateway starts.
+* `sand vpn` shows the exit IP/location, `sand vpn-logs` the gateway logs, `sand vpn-test [HOST]` checks
+  ping, DNS and HTTPS through the tunnel
 
 Notes: OpenVPN-over-TCP is offered as the harder-to-detect option; true traffic obfuscation (Shadowsocks,
 AmneziaWG, Proton Stealth) isn't built in. Pick an exit country where your AI providers operate, or their
 APIs may refuse requests. Your agent accounts themselves still identify you to those providers.
 
-## VSCodium
+## Editors over SSH
 
-Tick "VSCodium" in `make setup`, then:
+Turn on "Editor access over SSH" in `sand setup`. Your editor runs on your computer; files, terminals,
+extensions and language servers run inside the container.
 
 ```
-make code NAME=myproj               # opens ~/work
-make code NAME=myproj DIR=work/app  # opens another folder
+sand code                    # opens ~/work in the first editor found (VSCodium, VS Code, Cursor, Zed)
+sand code --editor zed       # pick one (or set SAND_EDITOR)
+sand code work/app           # another folder
+ssh sand-myproj              # plain SSH works too
 ```
 
-VSCodium runs on your computer; files, terminals, extensions and language servers run inside the
-container over SSH (the [Open Remote - SSH](https://open-vsx.org/extension/jeanp413/open-remote-ssh)
-extension, installed automatically on first use). Ports you open in VS Code's Ports view are forwarded
-through the same SSH connection, so they work even if they aren't in the container's published list.
+Any other editor that connects over SSH (JetBrains Gateway, Neovim, Emacs TRAMP…) can use the host
+`sand-<name>` directly. For VSCodium and VS Code, `sand code` installs the Remote - SSH extension on first use.
 
-* Under WSL the Windows VSCodium is used, so setup writes to `%USERPROFILE%\.ssh` (Windows' ssh client).
-  Elsewhere it uses `~/.ssh`.
-* Each container gets its own key (`~/.ssh/sandlada/<name>_ed25519`) and a pinned host key, so there is
-  no "trust this host?" prompt. A marked `Host sandlada-<name>` block is added at the top of your ssh
-  `config` (the original is saved once as `config.sandlada-backup`); `make destroy` removes it again.
-* In the container the SSH server runs as the unprivileged `dev` user: key login only, no password,
-  no root, published on `127.0.0.1` only (through the VPN gateway when one is configured).
-* The first connection downloads the VSCodium server from GitHub and extensions come from Open VSX;
-  both are in the `strict` allowlist.
+* Each container gets its own key (`~/.ssh/sand/<name>_ed25519`) and a pinned host key, so there is no
+  "trust this host?" prompt. A marked `Host sand-<name>` block is added at the top of your ssh `config`
+  (the original is saved once as `config.sand-backup`); `sand destroy` removes it again.
+* Under WSL the entry is written to both `~/.ssh` and Windows' `%USERPROFILE%\.ssh`, so editors installed
+  on either side find it.
+* In the container the SSH server runs as the unprivileged `dev` user: key login only, no password, no
+  root, published on `127.0.0.1` only (through the VPN gateway when one is configured).
+* The first connection downloads the editor's server into the container. With the `strict` firewall,
+  the allowlist has a group for each editor; delete the ones you don't use.
+* Ports you open in the editor's Ports view are forwarded through the same SSH connection, so they work
+  even if they aren't in the container's published list.
 
 ## Login tips
 
@@ -142,38 +156,44 @@ through the same SSH connection, so they work even if they aren't in the contain
 
 ## Profiles from this machine
 
-`make setup` detects existing configs (`~/.claude`, `~/.claude.json`, `~/.codex`, `~/.gemini`, opencode,
+`sand setup` detects existing configs (`~/.claude`, `~/.claude.json`, `~/.codex`, `~/.gemini`, opencode,
 Copilot, Cursor, Amp, `gh` login, `.gitconfig`), copies the ones you tick into the container, verifies the
 copy, and removes the local originals only if you tick them and type `delete`.
 
 ## Save / replicate a container
 
 ```
-make export NAME=myproj                      # → myproj-<date>.sandlada[.enc]
-make import FILE=myproj-….sandlada.enc NAME=x  # on any machine with this repo cloned
+sand export -n myproj                    # → myproj-<date>.sand[.enc]
+sand import myproj-….sand.enc -n other   # on any computer with sand CLI installed
 ```
 A bundle holds the settings plus, as you choose, the home volume (files, logins, agents), a system snapshot
 (everything installed with `sudo`, via `docker commit`, so it is an exact replica) and the VPN credentials.
-Bundles can be encrypted (AES-256, PBKDF2). Busy ports are remapped automatically on import.
+Bundles can be encrypted (AES-256, PBKDF2), and always are when they include VPN credentials. Busy ports
+are remapped automatically on import.
 
 ## Lifecycle
 
 | command | effect |
 |---|---|
-| `make up` / `make down` | start (VPN → container → firewall) / stop |
-| `make update` | update agents and mise tools |
-| `make rebuild` | rebuild the image from scratch, recreate the container, **keep** home |
-| `make wipe` | **delete** everything inside and recreate it fresh with the same settings |
-| `make destroy` | **delete** the container, its home and its settings |
+| `sand up` / `sand down` | start (VPN → container → firewall) / stop |
+| `sand update` | update agents and mise tools |
+| `sand rebuild` | rebuild the image from scratch, recreate the container, **keep** home |
+| `sand wipe` | **delete** everything inside and recreate it fresh with the same settings |
+| `sand destroy` | **delete** the container, its home, its settings and its VPN credentials |
 
-Always start containers through `make` (they don't auto-restart) so the firewall is applied first.
+Always start containers with `sand up` (they don't auto-restart) so the firewall is applied first.
 
-## Layout
+## Developing sand CLI
+
+Clone the repo and run `make dev-install`: it links `~/.local/bin/sand` to your checkout, so edits take
+effect at once. `make` lists the development targets by category: tests, lint, image builds, releases.
 
 ```
-Makefile, sandlada        host CLI (bash)        lib/ui.sh   dependency-free terminal menus
-config/allowlist.txt      strict-mode domains    instances/  per-container settings (git-ignored)
-image/Dockerfile          one Dockerfile for all OSes (build/packages.sh maps package names)
-assets/                   icon (SVG + PNG 32-512px)
-image/rootfs/             files baked into the image: ai, sandlada-agent, firewall.sh, zellij & mise config
+bin/sand                  the CLI (bash 4+)            lib/            its modules (ui, vpn, secrets, setup…)
+config/allowlist.txt      strict-mode allowlist        image/          Dockerfile, distro list, build scripts
+install.sh                one-line installer           packaging/      rpm/deb/Arch, Homebrew, Windows
+tests/                    bats, terminal UI, e2e       scripts/        lint, test, release helpers
 ```
+
+Releases: bump `VERSION` (`make bump`), commit, then run the **Release** workflow in GitHub Actions.
+It tests, builds and signs every installer, test-installs each one, and publishes the GitHub release.

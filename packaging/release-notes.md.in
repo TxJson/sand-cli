@@ -4,7 +4,7 @@
 
 ## Install
 
-sand needs **Docker** (Docker Engine on Linux, Docker Desktop or OrbStack on macOS, Docker Desktop with WSL integration on Windows). After installing, run `sand setup`.
+sand CLI needs **Docker** (Docker Engine on Linux, Docker Desktop or OrbStack on macOS, Docker Desktop with WSL integration on Windows). After installing, run `sand setup`.
 
 ### Linux (any distro), one line
 
@@ -38,7 +38,7 @@ curl -fsSLO https://github.com/@REPO@/releases/download/@TAG@/sand-cli-@VERSION@
 sudo pacman -U sand-cli-@VERSION@-1-any.pkg.tar.zst
 ```
 
-Packages update with `sand self-update` too (it downloads, verifies and installs the new package).
+Packages update with `sand self-update` too (it downloads, verifies and installs the new package). Remove sand CLI with `sand uninstall` (add `--purge` to delete your containers and settings as well).
 
 ### macOS (Homebrew)
 
@@ -51,7 +51,7 @@ Update with `brew upgrade sand-cli`.
 
 ### Windows (PowerShell)
 
-sand runs inside **WSL2**, and the installer sets that up for you:
+sand CLI runs inside **WSL2**, and the installer sets that up for you:
 
 1. Install WSL2 if you haven't: open **PowerShell as administrator**, run `wsl --install`, and restart.
 2. Install **Docker Desktop**, then turn on *Settings → Resources → WSL integration* for your distro.
