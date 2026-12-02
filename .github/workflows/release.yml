@@ -1,31 +1,16 @@
 name: Release
 
-# Run by hand (Actions > Release > Run workflow) to publish VERSION if it isn't released yet.
-# Needs the 'release' environment with secrets RELEASE_GPG_PRIVATE_KEY and RELEASE_GPG_PASSPHRASE
-# (see scripts/release-key.sh) and keys/sand-release.asc committed.
-# Pushes and pull requests that touch the release files run a dry run: unsigned packages are
-# built and test-installed, and nothing is published.
+# Manual only: Actions > Release > Run workflow. Publishes VERSION if it isn't released yet.
+# Tick "dry run" to build unsigned packages and test-install them without publishing anything.
+# A real release needs the 'release' environment with secrets RELEASE_GPG_PRIVATE_KEY and
+# RELEASE_GPG_PASSPHRASE (see scripts/release-key.sh) and keys/sand-release.asc committed.
 on:
   workflow_dispatch:
-  push:
-    branches: [main]
-    paths:
-      - .github/workflows/release.yml
-      - packaging/**
-      - scripts/dist.sh
-      - scripts/packages.sh
-      - scripts/sign.sh
-      - scripts/sums.sh
-      - install.sh
-  pull_request:
-    paths:
-      - .github/workflows/release.yml
-      - packaging/**
-      - scripts/dist.sh
-      - scripts/packages.sh
-      - scripts/sign.sh
-      - scripts/sums.sh
-      - install.sh
+    inputs:
+      dry_run:
+        description: "Dry run: build and test everything unsigned, publish nothing"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -50,7 +35,7 @@ jobs:
           [[ "$v" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::VERSION '$v' is not X.Y.Z"; exit 1; }
           latest="$(git tag -l 'v*' | sort -V | tail -1)"
           echo "version=$v" >>"$GITHUB_OUTPUT"
-          if [ "$GITHUB_EVENT_NAME" != workflow_dispatch ]; then
+          if [ "${{ inputs.dry_run }}" = true ]; then
             echo "::notice::Dry run for v$v: packages are built unsigned and test-installed, nothing is published"
             echo "publish=false" >>"$GITHUB_OUTPUT"; exit 0
           fi
@@ -68,11 +53,12 @@ jobs:
   ci:
     # every test: lint, unit/installer/UI tests, and an image build + end-to-end check per distro
     needs: version
-    if: needs.version.outputs.publish == 'true' || github.event_name != 'workflow_dispatch'
+    if: needs.version.outputs.publish == 'true' || inputs.dry_run
     uses: ./.github/workflows/ci.yml
 
   build:
     needs: [version, ci]
+    if: needs.version.outputs.publish == 'true'
     runs-on: ubuntu-latest
     environment: release   # holds the signing key; add yourself as a required reviewer
     steps:
@@ -93,9 +79,9 @@ jobs:
         with: { name: dist, path: dist/, if-no-files-found: error }
 
   build-dry:
-    # pushes and pull requests: the same files, unsigned, without the release environment
+    # dry run: the same files, unsigned, without the release environment
     needs: [version, ci]
-    if: github.event_name != 'workflow_dispatch'
+    if: inputs.dry_run
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
