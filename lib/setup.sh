@@ -101,7 +101,11 @@ cmd_setup() {
       valid_ports "$UI_VALUE" && { PORTS="$UI_VALUE"; break; }
       warn "Use space-separated N, A-B or host:container entries (e.g. 3000 5173 3100-3110:3000-3010)"
     done
-    ui_input "CPU limit (cores, empty = no limit)" "$CPUS"; CPUS="$UI_VALUE"
+    local ncpu; ncpu="$(docker_cpus)"
+    ui_input "CPU limit (cores, empty = no limit${ncpu:+; Docker has $ncpu})" "$CPUS"; CPUS="$UI_VALUE"
+    if [ -n "$ncpu" ] && [ -n "$CPUS" ] && awk -v c="$CPUS" -v n="$ncpu" 'BEGIN{exit !(c > n)}'; then
+      warn "Docker only has $ncpu CPUs here: the container gets $ncpu (the setting $CPUS applies where there are more)"
+    fi
     ui_input "Memory limit (e.g. 8g, empty = no limit)" "$MEMORY"; MEMORY="$UI_VALUE"
 
     ui_input "Copy a project folder into ~/work? (host path, empty = skip)" ""

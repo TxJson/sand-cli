@@ -20,11 +20,20 @@ run_args() {
     --label sand.name="$NAME"
   )
   [ "$SUDO" = no ] && a+=(--security-opt no-new-privileges)
-  [ -n "$CPUS" ] && a+=(--cpus "$CPUS")
+  local cpus; cpus="$(effective_cpus)"
+  [ -n "$cpus" ] && a+=(--cpus "$cpus")
   [ -n "$MEMORY" ] && a+=(--memory "$MEMORY")
   [ "$GPU" = yes ] && a+=(--gpus all)
   use_vpn || mapfile -t -O "${#a[@]}" a < <(port_args)
   printf '%s\n' "${a[@]}"
+}
+
+docker_cpus() { docker info --format '{{.NCPU}}' 2>/dev/null | grep -E '^[0-9]+$' || true; }
+
+effective_cpus() { # CPUS, capped at what Docker has (a saved 4 still works on a 2-core machine or VM)
+  [ -n "$CPUS" ] || return 0
+  local n; n="$(docker_cpus)"
+  if [ -n "$n" ] && awk -v c="$CPUS" -v n="$n" 'BEGIN{exit !(c > n)}'; then echo "$n"; else echo "$CPUS"; fi
 }
 
 config_hash() {

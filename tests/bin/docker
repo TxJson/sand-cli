@@ -2,6 +2,7 @@
 # Fake docker for unit tests: logs every call, and behaves as if nothing exists yet.
 echo "docker $*" >>"${FAKE_DOCKER_LOG:-/dev/null}"
 case "$1 ${2:-}" in
+  "info --format") echo "${FAKE_NCPU:-}" ;;
   "info "*|"info") echo '{}' ;;
   "pull "*) echo "Error response from daemon: manifest for ${*: -1} not found: manifest unknown" >&2; exit 1 ;;
   "container inspect"|"image inspect"|"network inspect"|"volume inspect") exit 1 ;;

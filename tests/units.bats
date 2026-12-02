@@ -92,3 +92,10 @@ setup() { common_setup; }
   run sand_eval 'NAME=box SSH_PORT=2299; for d in $(ssh_client_dirs); do strip_ssh_block "$d/config"; { ssh_block; echo; cat "$d/config"; } >"$d/config.n"; mv "$d/config.n" "$d/config"; done; ssh_client_remove; cat "$HOME/.ssh/config"'
   [ "$output" = "$(printf 'Host other\n  User x')" ]
 }
+
+@test "the CPU limit is capped at what Docker has" {
+  FAKE_NCPU=2 run sand_eval 'CPUS=4; effective_cpus; CPUS=1.5; effective_cpus; CPUS=""; effective_cpus; echo end'
+  [ "$output" = "$(printf '2\n1.5\nend')" ]
+  run sand_eval 'CPUS=4; effective_cpus'   # Docker doesn't say: keep the setting
+  [ "$output" = 4 ]
+}
