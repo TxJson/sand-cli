@@ -9,10 +9,17 @@ host_ports_of() { local t; for t in $1; do expand_range "$(host_part "$t")"; don
 ssh_access_on() { [ "${SSH_ACCESS:-no}" = yes ] && [ -n "${SSH_PORT:-}" ]; }
 all_host_ports() { host_ports_of "$PORTS"; if ssh_access_on; then echo "$SSH_PORT"; fi; }
 
-valid_ports() { # PORTS string -> 0 if every token is well formed
-  local t re='^[0-9]+(-[0-9]+)?$'
+range_len() { # "A" or "A-B" -> number of ports, or nothing when out of 1-65535 or reversed
+  local a=$((10#${1%-*})) b=$((10#${1#*-}))
+  [ "$a" -ge 1 ] && [ "$b" -le 65535 ] && [ "$a" -le "$b" ] && echo $((b - a + 1))
+}
+
+valid_ports() { # PORTS string -> 0 if every token is well formed (Docker rejects the rest only at start)
+  local t h c re='^[0-9]{1,5}(-[0-9]{1,5})?$'
   for t in $1; do
-    [[ "$(host_part "$t")" =~ $re && "$(ctr_part "$t")" =~ $re ]] || return 1
+    h="$(host_part "$t")"; c="$(ctr_part "$t")"
+    [[ "$h" =~ $re && "$c" =~ $re ]] || return 1
+    h="$(range_len "$h")" && c="$(range_len "$c")" && [ "$h" = "$c" ] || return 1   # host:container ranges match
   done
 }
 

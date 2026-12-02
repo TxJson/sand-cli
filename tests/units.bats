@@ -41,6 +41,11 @@ setup() { common_setup; }
   run sand_eval 'valid_ports "3000 5173 3100-3110:3000-3010"'; [ "$status" -eq 0 ]
   run sand_eval 'valid_ports "30a0"'; [ "$status" -ne 0 ]
   run sand_eval 'valid_ports "3000:"'; [ "$status" -ne 0 ]
+  run sand_eval 'valid_ports "70000"'; [ "$status" -ne 0 ]
+  run sand_eval 'valid_ports "0"'; [ "$status" -ne 0 ]
+  run sand_eval 'valid_ports "3010-3000"'; [ "$status" -ne 0 ]
+  run sand_eval 'valid_ports "3100-3110:3000-3005"'; [ "$status" -ne 0 ]
+  run sand_eval 'valid_ports "08080:8080"'; [ "$status" -eq 0 ]
   run sand_eval 'offset_ports "3000-3002 8080" 100'; [ "$output" = "3100-3102:3000-3002 8180:8080" ]
   run sand_eval 'host_ports_of "3100-3102:3000-3002" | paste -sd, -'; [ "$output" = 3100,3101,3102 ]
 }
