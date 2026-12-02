@@ -76,7 +76,8 @@ secret_file() { case "$1" in passphrase) echo "$SECRETS_DIR/$NAME.enc" ;; plain)
 
 secret_passphrase() { # [new] -> prints the passphrase (env SAND_SECRET_PASSPHRASE for scripts/CI)
   if [ -n "${SAND_SECRET_PASSPHRASE:-}" ]; then printf '%s' "$SAND_SECRET_PASSPHRASE"; return; fi
-  is_tty || die "The VPN credentials of '$NAME' are passphrase-protected: run in a terminal or set SAND_SECRET_PASSPHRASE"
+  # Called inside $(...), so stdout is a pipe: the prompt uses /dev/tty, so that is what must be usable
+  { : </dev/tty; } 2>/dev/null || die "The VPN credentials of '$NAME' are passphrase-protected: run in a terminal or set SAND_SECRET_PASSPHRASE"
   local a b
   if [ "${1:-}" = new ]; then
     while true; do
