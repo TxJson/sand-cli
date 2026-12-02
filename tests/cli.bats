@@ -96,3 +96,21 @@ setup() { common_setup; }
   run "$REPO_ROOT/bin/sand" setup </dev/null
   [ "$status" -eq 1 ]; [[ "$output" == *"--defaults"* ]]
 }
+
+@test "sand under sudo refuses and explains the docker group" {
+  run sand_eval 'id() { echo 0; }; SUDO_USER=alice; main list'
+  [ "$status" -eq 1 ]; [[ "$output" == *"without sudo"* ]]; [[ "$output" == *"usermod -aG docker alice"* ]]
+  run sand_eval 'id() { echo 0; }; SUDO_USER=alice; main version'
+  [ "$status" -eq 0 ]
+  run sand_eval 'id() { echo 0; }; SUDO_USER=alice SAND_ALLOW_ROOT=1; main list'
+  [ "$status" -eq 0 ]
+}
+
+@test "a Docker socket without permission explains the docker group" {
+  [ "$(id -u)" != 0 ] || skip "root can write any file"
+  touch "$BATS_TEST_TMPDIR/sock"; chmod 000 "$BATS_TEST_TMPDIR/sock"
+  run sand_eval "DOCKER_SOCK='$BATS_TEST_TMPDIR/sock'; docker() { return 1; }; main list"
+  [ "$status" -eq 1 ]; [[ "$output" == *"No permission to use Docker"* ]]; [[ "$output" == *"usermod -aG docker"* ]]
+  run sand_eval "DOCKER_SOCK='$BATS_TEST_TMPDIR/sock'; main list"   # the fake docker answers: reachable anyway
+  [ "$status" -eq 0 ]
+}

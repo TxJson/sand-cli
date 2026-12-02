@@ -53,6 +53,9 @@ brew install sand-cli
 4. Open a new terminal. `sand` works from PowerShell, cmd and inside WSL.
 
 Each release page has the exact commands for that version, and how to verify downloads by hand.
+
+`sudo` is only for installing the package: run `sand` itself as your own user. On Linux that needs Docker
+without sudo: `sudo usermod -aG docker $USER`, then log out and back in.
 Until the first release exists, `install.sh` installs the development version from `main` (unsigned).
 
 **Update:** `sand self-update` (or `brew upgrade sand-cli`).

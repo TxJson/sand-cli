@@ -47,6 +47,11 @@ main() {
   set -- "${args[@]+"${args[@]}"}"
   local cmd="${1:-help}"; shift || true
   case "$cmd" in
+    version|--version|-V|help|-h|--help) ;;
+    self-update|upgrade|uninstall) refuse_sudo ;;
+    *) refuse_sudo; check_docker_access ;;
+  esac
+  case "$cmd" in
     setup)    cmd_setup "$@" ;;
     up|start) cmd_up ;;
     down|stop) cmd_down ;;

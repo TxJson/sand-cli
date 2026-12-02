@@ -29,6 +29,21 @@ warn() { printf '\e[1;33m!\e[0m %s\n' "$*" >&2; }
 die()  { printf '\e[1;31m✗\e[0m %s\n' "$*" >&2; exit 1; }
 is_tty() { [ -t 0 ] && [ -t 1 ]; }
 
+# ───────────────────────────── who runs sand ─────────────────────────────
+DOCKER_SOCK="/var/run/docker.sock"
+docker_group_hint() { echo "add yourself to the docker group: sudo usermod -aG docker ${1:-\$USER}, then log out and back in"; }
+
+refuse_sudo() { # under sudo, $HOME is root's: settings, secrets and ~ paths would all be root's
+  [ -n "${SUDO_USER:-}" ] && [ "$(id -u)" = 0 ] && [ "${SAND_ALLOW_ROOT:-}" != 1 ] || return 0
+  die "Run sand as yourself, without sudo: under sudo it uses root's settings and home ($HOME). If Docker says permission denied, $(docker_group_hint "$SUDO_USER"). (SAND_ALLOW_ROOT=1 runs as root anyway)"
+}
+
+check_docker_access() { # Docker's own error on a socket we can't open doesn't say what to do (and tempts sudo)
+  [ -z "${DOCKER_HOST:-}" ] && [ -e "$DOCKER_SOCK" ] && [ ! -w "$DOCKER_SOCK" ] || return 0
+  docker info >/dev/null 2>&1 && return 0   # another context or a wrapper reaches Docker anyway
+  die "No permission to use Docker ($DOCKER_SOCK). Don't run sand with sudo: $(docker_group_hint)"
+}
+
 # ───────────────────────────── portability (Linux, macOS, WSL) ─────────────────────────────
 is_macos() { [ "$(uname -s)" = Darwin ]; }
 is_wsl()   { [ -n "${WSL_DISTRO_NAME:-}" ]; }
