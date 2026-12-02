@@ -5,7 +5,13 @@
 #   ui_confirm "Question" [y|n]                    -> exit status
 
 _ui_c() { printf '\e[%sm' "$1"; }
-_ui_cursor_on() { { printf '\e[?25h' >/dev/tty; stty echo </dev/tty; } 2>/dev/null || true; }
+# Restore the cursor and echo only if a widget changed them: touching the terminal otherwise
+# can stop a process that isn't in the foreground (SIGTTOU), e.g. `sand version` under brew test
+UI_TTY_TOUCHED=0
+_ui_cursor_on() {
+  [ "$UI_TTY_TOUCHED" = 1 ] || return 0
+  { printf '\e[?25h' >/dev/tty; stty echo </dev/tty; } 2>/dev/null || true
+}
 trap _ui_cursor_on EXIT
 
 _ui_menu() { # mode title opts...
@@ -14,7 +20,7 @@ _ui_menu() { # mode title opts...
   local hint="↑/↓ move · enter select"
   [ "$mode" = multi ] && hint="↑/↓ move · space toggle · a all/none · enter confirm"
   printf '\n%s%s%s  %s(%s)%s\n' "$(_ui_c '1;36')" "$title" "$(_ui_c 0)" "$(_ui_c 2)" "$hint" "$(_ui_c 0)" >/dev/tty
-  printf '\e[?25l' >/dev/tty
+  UI_TTY_TOUCHED=1; printf '\e[?25l' >/dev/tty
   while true; do
     [ $drawn -eq 1 ] && printf '\e[%dA' "$n" >/dev/tty
     drawn=1

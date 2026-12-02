@@ -12,7 +12,7 @@ VPN_SECRETS_CHANGED=0
 
 ui_secret() { # prompt -> UI_VALUE (shown as *, so a paste is visible without revealing it)
   local c rest
-  UI_VALUE=""
+  UI_VALUE=""; UI_TTY_TOUCHED=1
   printf '\n%s%s%s: ' "$(_ui_c '1;36')" "$1" "$(_ui_c 0)" >/dev/tty
   while IFS= read -rsn1 c </dev/tty; do
     case "$c" in
