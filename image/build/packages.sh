@@ -1,43 +1,27 @@
-#!/usr/bin/env bash
-# Install system packages for the selected distro.
-set -euo pipefail
-os="$1"
+#!/bin/sh
+# Install system packages for one distro family. POSIX sh on purpose: some base images
+# (Alpine) have no bash until this script installs it.
+#   packages.sh <family>     family = apt | dnf | pacman | apk | byo | <your own>
+# Each family file in families/ (built in, or yours from ~/.config/sand/families) sets
+#   REQUIRED  packages sand cannot work without (the build fails if one is missing)
+#   OPTIONAL  nice-to-have packages (missing ones are skipped with a warning)
+# and defines fam_prepare, fam_available <pkg>, fam_install <pkg>..., fam_finish.
+set -eu
+family="$1"
+dir="$(dirname "$0")/families"
+[ -f "$dir/$family.sh" ] || { echo "Unknown distro family '$family' (no $dir/$family.sh)" >&2; exit 1; }
+# shellcheck source=/dev/null
+. "$dir/$family.sh"
 
-case "$os" in
-  ubuntu|debian)
-    export DEBIAN_FRONTEND=noninteractive
-    apt-get update
-    apt-get install -y --no-install-recommends \
-      bash bash-completion build-essential ca-certificates curl wget git git-lfs sudo \
-      less procps psmisc iproute2 iptables iputils-ping openssh-client openssh-server unzip zip xz-utils bzip2 \
-      file tar gzip nano neovim ripgrep fd-find bat fzf jq tree htop btop tmux pkg-config \
-      libssl-dev openssl zlib1g-dev python3 gnupg dnsutils rsync gh locales tzdata man-db
-    # Debian/Ubuntu ship these under different binary names
-    ln -sf "$(command -v fdfind)" /usr/local/bin/fd
-    ln -sf "$(command -v batcat)" /usr/local/bin/bat
-    rm -f /etc/ssh/ssh_host_*   # system sshd is unused; sandlada runs its own as the dev user
-    rm -rf /var/lib/apt/lists/*
-    ;;
-  fedora)
-    dnf -y install --setopt=install_weak_deps=False \
-      bash bash-completion gcc gcc-c++ make ca-certificates curl wget git git-lfs sudo \
-      less procps-ng psmisc iproute iptables-nft iputils openssh-clients openssh-server unzip zip xz bzip2 \
-      file tar gzip findutils which hostname nano neovim ripgrep fd-find bat fzf jq tree htop \
-      btop tmux pkgconf openssl openssl-devel zlib-devel python3 gnupg2 bind-utils rsync gh \
-      glibc-langpack-en man-db
-    dnf clean all
-    ;;
-  arch)
-    # pacman's download sandbox (Landlock) is not always available inside containers
-    sed -i 's/^#\?DisableSandbox.*/DisableSandbox/' /etc/pacman.conf
-    grep -q '^DisableSandbox' /etc/pacman.conf || sed -i '/^\[options\]/a DisableSandbox' /etc/pacman.conf
-    pacman -Syu --noconfirm --needed \
-      bash bash-completion base-devel ca-certificates curl wget git git-lfs sudo \
-      less procps-ng psmisc iproute2 iptables-nft iputils openssh unzip zip xz bzip2 \
-      file tar gzip which nano neovim ripgrep fd bat fzf jq tree htop btop tmux \
-      openssl zlib python gnupg bind rsync github-cli man-db
-    pacman -Scc --noconfirm
-    ;;
-  *)
-    echo "Unsupported OS: $os" >&2; exit 1 ;;
-esac
+fam_prepare
+# shellcheck disable=SC2086 # word splitting of the package lists is intended
+[ -z "${REQUIRED:-}" ] || fam_install $REQUIRED
+
+available="" skipped=""
+for p in ${OPTIONAL:-}; do
+  if fam_available "$p"; then available="$available $p"; else skipped="$skipped $p"; fi
+done
+# shellcheck disable=SC2086
+[ -z "$available" ] || fam_install $available
+[ -z "$skipped" ] || echo "! skipped packages not available for this distro/version:$skipped" >&2
+fam_finish

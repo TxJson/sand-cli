@@ -1,2 +1,7 @@
-instances/*
-!instances/.gitkeep
+# local builds and test runs
+dist/
+.test-tmp/
+# never commit container settings or secrets (they live in ~/.config/sand, but just in case)
+*.vpn.env
+*.sand
+*.sand.enc

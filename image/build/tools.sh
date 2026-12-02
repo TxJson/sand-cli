@@ -25,4 +25,12 @@ install -m 0755 "$(find "$tmp" -type f -name gum | head -1)" /usr/local/bin/gum
 # starship
 curl -fsSL https://starship.rs/install.sh | sh -s -- -y -b /usr/local/bin >/dev/null
 
+# GitHub CLI: from the distro where available, otherwise the upstream release
+if ! command -v gh >/dev/null; then
+  tag="$(latest_tag cli/cli)"; ver="${tag#v}"
+  harch=amd64; [ "$arch" = aarch64 ] && harch=arm64
+  curl -fsSL "https://github.com/cli/cli/releases/download/${tag}/gh_${ver}_linux_${harch}.tar.gz" | tar -xz -C "$tmp"
+  install -m 0755 "$tmp/gh_${ver}_linux_${harch}/bin/gh" /usr/local/bin/gh
+fi
+
 mise --version; zellij --version; gum --version; starship --version

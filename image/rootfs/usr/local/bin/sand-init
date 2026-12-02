@@ -2,8 +2,8 @@
 # First-run / repair bootstrap for the dev user's home volume. Safe to re-run.
 set -euo pipefail
 cd "$HOME"
-[ -f ~/.bashrc ] || cp /etc/sandlada/skel/.bashrc ~/.bashrc
-[ -f ~/.bash_profile ] || cp /etc/sandlada/skel/.bash_profile ~/.bash_profile
+[ -f ~/.bashrc ] || cp /etc/sand/skel/.bashrc ~/.bashrc
+[ -f ~/.bash_profile ] || cp /etc/sand/skel/.bash_profile ~/.bash_profile
 mkdir -p ~/work ~/.local/bin ~/.config
 echo "==> Installing base runtimes with mise (node, python, uv)…"
 mise install --yes

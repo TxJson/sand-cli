@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+state=/run/sand/net; net="$(cat "$state" 2>/dev/null || echo unknown)"
+printf '\e[1;36msand\e[0m · %s · %s · network: \e[1m%s\e[0m\n' "${SAND_NAME:-?}" "${SAND_IMAGE:-?}" "$net"
+if [ -n "${SAND_PORTS:-}" ]; then
+  printf 'Open in your browser (bind servers to 0.0.0.0): '
+  for p in $SAND_PORTS; do
+    case "$p" in *:*) printf 'localhost:%s→:%s  ' "${p%%:*}" "${p#*:}" ;; *) printf 'localhost:%s  ' "$p" ;; esac
+  done; echo
+fi
+echo "Commands: ai (agent menu) · sand-agent list · zellij attach -c sand · files live in ~/work"

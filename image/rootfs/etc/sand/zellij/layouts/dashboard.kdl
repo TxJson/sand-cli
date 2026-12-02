@@ -13,7 +13,9 @@ layout {
             pane name="shell" focus=true size="60%"
             pane split_direction="horizontal" {
                 pane name="agents" command="ai"
-                pane name="monitor" command="btop" size="45%"
+                pane name="monitor" command="sh" size="45%" {
+                    args "-c" "command -v btop >/dev/null && exec btop; command -v htop >/dev/null && exec htop; exec top"
+                }
             }
         }
     }

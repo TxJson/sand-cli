@@ -1,80 +1,29 @@
-# sandlåda: isolated containers for AI coding agents (one per project).
-# NAME can be omitted when only one container exists. See `make help`.
+# Development tasks for sand-cli. The tool itself is bin/sand: run `bin/sand help`.
+# Targets with a `## description` line are listed by `make help`, grouped by the `##@` headings.
 SHELL := /bin/bash
-SANDLADA := ./sandlada
-# Only honour NAME when given on the make command line (WSL exports NAME=<hostname>)
-SANDLADA_INSTANCE := $(if $(filter command line,$(origin NAME)),$(NAME))
-export SANDLADA_INSTANCE
-
 .DEFAULT_GOAL := help
-.PHONY: code help setup list status up down shell tui ports cp-in cp-out update firewall vpn vpn-logs vpn-ping \
-        rebuild wipe destroy build logs export import
+VERSION := $(shell cat VERSION 2>/dev/null || echo 0.0.0-dev)
+BIN_DIR ?= $(HOME)/.local/bin
 
-help:            ## Show commands
-	@$(SANDLADA) help
+.PHONY: help dev-install dev-uninstall icons
 
-setup:           ## Create or reconfigure a container (interactive)
-	@$(SANDLADA) setup
+help: ## show this help
+	@c=$$([ -t 1 ] && [ -z "$$NO_COLOR" ] && echo 1 || echo 0); awk -v c=$$c 'BEGIN {FS = ":.*## "; c = c + 0} \
+	  /^##@ / { printf "\n%s%s%s\n", (c ? "\033[1m" : ""), substr($$0, 5), (c ? "\033[0m" : ""); next } \
+	  /^[a-zA-Z0-9_-]+:.*## / { printf "  %-16s %s\n", $$1, $$2 }' $(MAKEFILE_LIST) \
+	| { printf 'sand-cli development  (v%s)     usage: make <target> [VAR=value]\n' "$(VERSION)"; cat; }
 
-list status:     ## List all containers
-	@$(SANDLADA) list
+##@ Setup
+dev-install: ## link ~/.local/bin/sand to this checkout, edits take effect at once   BIN_DIR=dir
+	@mkdir -p "$(BIN_DIR)" && ln -sfn "$(CURDIR)/bin/sand" "$(BIN_DIR)/sand"
+	@echo "linked $(BIN_DIR)/sand -> $(CURDIR)/bin/sand"
+	@case ":$$PATH:" in *":$(BIN_DIR):"*) ;; *) echo "! $(BIN_DIR) is not on your PATH";; esac
 
-up:              ## Start a container (VPN + firewall first)
-	@$(SANDLADA) up
+dev-uninstall: ## remove that link
+	@[ "$$(readlink "$(BIN_DIR)/sand")" = "$(CURDIR)/bin/sand" ] && rm -f "$(BIN_DIR)/sand" && echo "removed $(BIN_DIR)/sand" || echo "$(BIN_DIR)/sand is not a link to this checkout"
 
-down:            ## Stop a container and its VPN gateway
-	@$(SANDLADA) down
-
-shell:           ## Open a bash shell inside
-	@$(SANDLADA) shell
-
-tui:             ## Open the zellij dashboard (agent launcher, shell, monitor)
-	@$(SANDLADA) tui
-
-code:            ## Open VSCodium on this computer, connected to the container: make code [DIR=work/app]
-	@$(SANDLADA) code $(DIR)
-
-ports:           ## Show browser URLs for published ports
-	@$(SANDLADA) ports
-
-cp-in:           ## Copy host → container: make cp-in SRC=~/code/app [DEST=work]
-	@$(SANDLADA) cp-in "$(SRC)" "$(or $(DEST),work)"
-
-cp-out:          ## Copy container → host: make cp-out SRC=work/app [DEST=.]
-	@$(SANDLADA) cp-out "$(SRC)" "$(or $(DEST),.)"
-
-update:          ## Update agents and mise tools
-	@$(SANDLADA) update
-
-firewall:        ## Re-apply firewall (refresh strict allowlist)
-	@$(SANDLADA) firewall
-
-vpn:             ## VPN status and exit location
-	@$(SANDLADA) vpn
-
-vpn-logs:        ## Follow VPN gateway logs
-	@$(SANDLADA) vpn-logs
-
-vpn-ping:        ## Ping through the VPN tunnel: make vpn-ping [HOST=1.1.1.1]
-	@$(SANDLADA) vpn-ping $(HOST)
-
-logs:            ## Follow container logs
-	@$(SANDLADA) logs
-
-rebuild:         ## Rebuild image from scratch and recreate container (home kept)
-	@$(SANDLADA) rebuild
-
-wipe:            ## DELETE everything in a container and recreate it fresh
-	@$(SANDLADA) wipe
-
-destroy:         ## DELETE a container, its home volume and settings
-	@$(SANDLADA) destroy
-
-export:          ## Save a container as a portable bundle: make export [NAME=x] [FILE=out.sandlada]
-	@$(SANDLADA) export $(FILE)
-
-import:          ## Recreate a container from a bundle: make import FILE=x.sandlada [NAME=new]
-	@$(SANDLADA) import "$(FILE)"
-
-build:           ## Pre-build an image: make build OS=ubuntu|debian|fedora|arch
-	@OS_OVERRIDE="$(OS)" $(SANDLADA) build
+##@ Assets
+icons: ## regenerate icon sizes and sand.ico from assets/sand-512.png (needs ImageMagick)
+	@for s in 16 32 64 128 256; do magick assets/sand-512.png -resize $${s}x$${s} assets/sand-$$s.png; done
+	@magick assets/sand-512.png -define icon:auto-resize=256,128,64,48,32,16 assets/sand.ico
+	@echo "icons written to assets/"

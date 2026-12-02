@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 # Manage AI coding agents inside the container (installed into the persistent home volume).
-#   sandlada-agent catalog            all known agents: name<TAB>description
-#   sandlada-agent list               installed agents
-#   sandlada-agent install <a>...     install agents
-#   sandlada-agent remove <a>...      uninstall agents (config/profile dirs are kept)
-#   sandlada-agent sync <a>...        make the installed set exactly <a>... (removes the others)
-#   sandlada-agent update [a...]      update installed (or given) agents
-#   sandlada-agent cmd <a> [yolo]     print the launch command
+#   sand-agent catalog            all known agents: name<TAB>description
+#   sand-agent list               installed agents
+#   sand-agent install <a>...     install agents
+#   sand-agent remove <a>...      uninstall agents (config/profile dirs are kept)
+#   sand-agent sync <a>...        make the installed set exactly <a>... (removes the others)
+#   sand-agent update [a...]      update installed (or given) agents
+#   sand-agent cmd <a> [yolo]     print the launch command
 set -uo pipefail
 
 # name | description | method | package | binary | autonomous-mode flags
@@ -25,7 +25,7 @@ CAT
 field() { # name idx
   awk -F'|' -v n="$1" -v i="$2" '$1==n {print $i; found=1} END {exit !found}' <<<"$CATALOG"
 }
-known() { field "$1" 1 >/dev/null || { echo "unknown agent: $1 (see: sandlada-agent catalog)" >&2; return 1; }; }
+known() { field "$1" 1 >/dev/null || { echo "unknown agent: $1 (see: sand-agent catalog)" >&2; return 1; }; }
 
 is_installed() {
   local a="$1" method pkg bin
@@ -109,6 +109,7 @@ case "$cmd" in
       if printf '%s\n' "$@" | grep -qxF "$a"; then install_one "$a" || rc=1
       else is_installed "$a" && { remove_one "$a" || rc=1; }; fi
     done ;;
+  # shellcheck disable=SC2048 # agent names never contain spaces
   update)  for a in ${*:-$(names)}; do update_one "$a" || rc=1; done ;;
   cmd)
     known "$1" || exit 1

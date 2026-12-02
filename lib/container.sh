@@ -1,0 +1,92 @@
+# The agent container: run arguments, create/start, firewall, bring-up.
+# shellcheck shell=bash
+
+run_args() {
+  local -a a=(--name "$(cname)" --init)
+  if use_vpn; then
+    a+=(--network "container:$(gname)")   # all traffic goes through the VPN gateway
+  else
+    a+=(--hostname "$NAME" --network "$(nname)" --dns 9.9.9.9 --dns 149.112.112.112)   # Quad9, not your ISP
+  fi
+  a+=(
+    -v "$(vname):/home/dev"
+    --cap-drop ALL
+    --cap-add CHOWN --cap-add DAC_OVERRIDE --cap-add FOWNER --cap-add FSETID --cap-add KILL
+    --cap-add SETGID --cap-add SETUID --cap-add SETPCAP --cap-add SETFCAP
+    --cap-add NET_BIND_SERVICE --cap-add AUDIT_WRITE
+    --pids-limit 4096
+    --restart no
+    -e SAND_NAME="$NAME" -e SAND_PORTS="$PORTS"
+    --label sand.name="$NAME"
+  )
+  [ "$SUDO" = no ] && a+=(--security-opt no-new-privileges)
+  [ -n "$CPUS" ] && a+=(--cpus "$CPUS")
+  [ -n "$MEMORY" ] && a+=(--memory "$MEMORY")
+  [ "$GPU" = yes ] && a+=(--gpus all)
+  use_vpn || mapfile -t -O "${#a[@]}" a < <(port_args)
+  printf '%s\n' "${a[@]}"
+}
+
+config_hash() {
+  { run_args; docker image inspect -f '{{.Id}}' "$(iname)"
+    if use_vpn; then docker container inspect -f '{{.Id}}' "$(gname)" 2>/dev/null || true; fi; } | sha256 | cut -c1-16
+}
+
+create_or_start() {
+  local hash cur
+  docker network inspect "$(nname)" >/dev/null 2>&1 || docker network create "$(nname)" >/dev/null
+  if use_vpn; then
+    [ "$(ctr_state "$(gname)")" != absent ] || check_ports_free
+    start_gateway || die "VPN did not connect. Check it with 'sand vpn-logs -n $NAME', or re-enter credentials with 'sand setup -n $NAME'."
+  else
+    exists || check_ports_free
+  fi
+  hash="$(config_hash)"
+  if exists; then
+    cur="$(docker container inspect -f '{{index .Config.Labels "sand.hash"}}' "$(cname)")"
+    if [ "$cur" != "$hash" ]; then
+      info "Settings or image changed: recreating container (your home volume is kept)"
+      docker rm -f "$(cname)" >/dev/null
+    fi
+  fi
+  if ! exists; then
+    info "Creating container $(cname)"
+    local -a args; mapfile -t args < <(run_args)
+    docker create "${args[@]}" --label sand.hash="$hash" "$(iname)" >/dev/null
+  fi
+  running || { docker start "$(cname)" >/dev/null; ok "Started $(cname)"; }
+}
+
+firewall() { # mode
+  local -a vpnarg=(); use_vpn && vpnarg=(vpn)
+  docker run --rm -i --network "container:$(cname)" \
+    --cap-drop ALL --cap-add NET_ADMIN --cap-add NET_RAW -u root \
+    --entrypoint /opt/sand/firewall.sh "$(iname)" "$1" "${vpnarg[@]}" <"$(allowlist_file)" >/dev/null \
+    || die "Failed to apply firewall: refusing to leave the container running unprotected"
+  docker exec -u root "$(cname)" sh -c "mkdir -p /run/sand && echo '$1$(use_vpn && echo " · via VPN ($VPN)" || echo " · NO VPN")' > /run/sand/net"
+}
+
+dexec() { docker exec -u dev -w /home/dev "$(cname)" "$@"; }
+
+# Start the container with the right firewall; installs use 'nolan' temporarily when strict.
+bring_up() {
+  ensure_image
+  create_or_start
+  firewall "$([ "$NET" = strict ] && echo nolan || echo "$NET")"
+  dexec sand-init >/dev/null 2>&1 || dexec sand-init
+}
+finish_up() {
+  firewall "$NET"; ok "Firewall: $NET"
+  if codium_on; then codium_client_setup; fi
+  return 0
+}
+
+ensure_running() { require_cfg; running || { bring_up; finish_up; }; }
+
+remove_instance_resources() {
+  docker rm -f "$(cname)" >/dev/null 2>&1 || true
+  docker rm -f "$(gname)" >/dev/null 2>&1 || true
+  docker volume rm "$(vname)" >/dev/null 2>&1 || true
+  docker network rm "$(nname)" >/dev/null 2>&1 || true
+  runtime_secrets_clear
+}

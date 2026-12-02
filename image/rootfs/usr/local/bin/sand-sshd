@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+# Ensure the dev-user SSH server is running and print its host public key.
+#   sand-sshd [authorize]   (authorize: read a client public key on stdin and allow it)
+set -euo pipefail
+mkdir -p ~/.ssh && chmod 700 ~/.ssh
+hk=~/.ssh/sand_host_ed25519 ak=~/.ssh/sand_authorized_keys
+[ -f "$hk" ] || ssh-keygen -q -t ed25519 -N '' -C sand-host -f "$hk"
+touch "$ak" && chmod 600 "$ak"
+if [ "${1:-}" = authorize ]; then
+  key="$(cat)"; [ -n "$key" ] && { grep -qxF "$key" "$ak" || echo "$key" >>"$ak"; }
+fi
+if ! pgrep -u "$(id -u)" -f /etc/sand/sshd_config >/dev/null; then
+  "$(command -v sshd || echo /usr/sbin/sshd)" -f /etc/sand/sshd_config -E /tmp/sand-sshd.log
+fi
+cut -d' ' -f1,2 "$hk.pub"

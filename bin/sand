@@ -1,0 +1,83 @@
+#!/usr/bin/env bash
+# sand: isolated Docker containers for AI coding agents, one per project.
+# Run `sand help` for commands.
+set -euo pipefail
+
+if [ -z "${BASH_VERSINFO:-}" ] || [ "${BASH_VERSINFO[0]}" -lt 4 ]; then
+  echo "sand needs bash 4 or newer (macOS: brew install bash)" >&2; exit 1
+fi
+
+_self="${BASH_SOURCE[0]}"
+while [ -L "$_self" ]; do   # follow the ~/.local/bin or /usr/bin symlink to the install
+  _dir="$(cd "$(dirname "$_self")" && pwd)"; _self="$(readlink "$_self")"; [[ "$_self" = /* ]] || _self="$_dir/$_self"
+done
+ROOT="$(cd "$(dirname "$_self")/.." && pwd)"
+unset _self _dir
+
+for _m in ui core ports images secrets vpn container profiles codium bundle setup commands; do
+  # shellcheck source=/dev/null
+  . "$ROOT/lib/$_m.sh"
+done
+unset _m
+
+TMP_DIRS=()
+cleanup() {
+  _ui_cursor_on
+  [ ${#TMP_DIRS[@]} -eq 0 ] || rm -rf "${TMP_DIRS[@]}"
+  if [ -n "${RESTART_ON_EXIT:-}" ]; then   # an export failed half-way: bring the container back safely
+    warn "Restarting '$NAME' after the interrupted export"; (bring_up && finish_up) || true
+  fi
+}
+
+main() {
+  # The container name comes only from -n/--name (anywhere before "--"). A plain $NAME from the
+  # environment is ignored: WSL and some shells set it to the hostname.
+  NAME=""
+  local -a args=(); local seen_dd=0
+  while [ $# -gt 0 ]; do
+    if [ $seen_dd = 0 ]; then
+      case "$1" in
+        -n|--name) [ $# -ge 2 ] || die "$1 needs a container name"; NAME="$2"; shift 2; continue ;;
+        --name=*) NAME="${1#*=}"; shift; continue ;;
+        --) seen_dd=1 ;;
+      esac
+    fi
+    args+=("$1"); shift
+  done
+  set -- "${args[@]+"${args[@]}"}"
+  local cmd="${1:-help}"; shift || true
+  case "$cmd" in
+    setup)    cmd_setup "$@" ;;
+    up|start) cmd_up ;;
+    down|stop) cmd_down ;;
+    shell)    cmd_shell ;;
+    tui)      cmd_tui ;;
+    code)     cmd_code "$@" ;;
+    exec)     cmd_exec "$@" ;;
+    ports)    cmd_ports ;;
+    list|ls|status) cmd_list ;;
+    logs)     cmd_logs ;;
+    cp-in)    cmd_cp_in "$@" ;;
+    cp-out)   cmd_cp_out "$@" ;;
+    firewall) cmd_firewall ;;
+    vpn)      cmd_vpn ;;
+    vpn-logs) cmd_vpn_logs ;;
+    vpn-test|vpn-ping) cmd_vpn_test "$@" ;;
+    update)   cmd_update ;;
+    rebuild)  cmd_rebuild "$@" ;;
+    wipe)     cmd_wipe "$@" ;;
+    destroy)  cmd_destroy "$@" ;;
+    build)    cmd_build "$@" ;;
+    export)   cmd_export "$@" ;;
+    import)   cmd_import "$@" ;;
+    version|--version|-V) cmd_version ;;
+    help|-h|--help) cmd_help ;;
+    *) die "Unknown command '$cmd' (see: sand help)" ;;
+  esac
+}
+
+# Tests source this file to reach the functions without running a command.
+if [ "${BASH_SOURCE[0]}" = "$0" ]; then
+  trap cleanup EXIT
+  main "$@"
+fi

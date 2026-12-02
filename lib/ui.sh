@@ -51,7 +51,7 @@ ui_select() { local title="$1"; UI_INDEX="$2"; shift 2; _ui_menu single "$title"
 
 ui_multi() {
   local title="$1" pre="$2"; shift 2
-  UI_CHECKED=($pre); UI_INDEX=0
+  read -r -a UI_CHECKED <<<"$pre"; UI_INDEX=0
   _ui_menu multi "$title" "$@"
 }
 

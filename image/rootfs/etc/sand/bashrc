@@ -1,4 +1,4 @@
-# Interactive shell defaults for sandlada containers.
+# Interactive shell defaults for sand containers.
 case $- in *i*) ;; *) return ;; esac
 
 export PATH="$HOME/.local/bin:$PATH"
@@ -18,4 +18,4 @@ alias ll='ls -lah --color=auto' la='ls -A --color=auto' ls='ls --color=auto'
 alias vim=nvim g=git
 
 # Show the welcome banner in top-level shells (not in every zellij pane)
-[ -z "${ZELLIJ:-}" ] && [ -z "${SANDLADA_MOTD_SHOWN:-}" ] && export SANDLADA_MOTD_SHOWN=1 && sandlada-motd
+[ -z "${ZELLIJ:-}" ] && [ -z "${SAND_MOTD_SHOWN:-}" ] && export SAND_MOTD_SHOWN=1 && sand-motd
