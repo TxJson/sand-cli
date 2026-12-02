@@ -173,6 +173,7 @@ ${b}Images${r}
 
 ${b}This tool${r}
   version                    print the version
+  self-update [VER] [--force]   update sand-cli the way it was installed (release, git, package)
   help                       this help
 
 ${d}Settings: $CONFIG_DIR · strict allowlist: $(allowlist_file)${r}

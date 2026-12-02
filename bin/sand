@@ -14,7 +14,7 @@ done
 ROOT="$(cd "$(dirname "$_self")/.." && pwd)"
 unset _self _dir
 
-for _m in ui core ports images secrets vpn container profiles codium bundle setup commands; do
+for _m in ui core ports images secrets vpn container profiles codium bundle setup selfupdate commands; do
   # shellcheck source=/dev/null
   . "$ROOT/lib/$_m.sh"
 done
@@ -71,6 +71,7 @@ main() {
     export)   cmd_export "$@" ;;
     import)   cmd_import "$@" ;;
     version|--version|-V) cmd_version ;;
+    self-update|upgrade) cmd_self_update "$@" ;;
     help|-h|--help) cmd_help ;;
     *) die "Unknown command '$cmd' (see: sand help)" ;;
   esac
