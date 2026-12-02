@@ -56,7 +56,7 @@ has no network of its own: it lives inside the gateway's network namespace, so:
   never visible to the agents
 * supported in setup: Mullvad, Proton, NordVPN, Surfshark, IVPN, AirVPN, Windscribe, PIA, or any WireGuard
   `.conf`. Credentials are stored in `instances/<name>.vpn.env` (mode 600, git-ignored)
-* `make vpn` shows the exit IP/location, `make vpn-logs` the gateway logs
+* `make vpn` shows the exit IP/location, `make vpn-logs` the gateway logs, `make vpn-ping [HOST=x]` pings through the tunnel
 
 Notes: OpenVPN-over-TCP is offered as the harder-to-detect option; true traffic obfuscation (Shadowsocks,
 AmneziaWG, Proton Stealth) isn't built in. Pick an exit country where your AI providers operate, or their

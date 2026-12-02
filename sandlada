@@ -69,7 +69,7 @@ use_vpn() { [ -n "$VPN" ]; }
 iname() { echo "${IMAGE:-sandlada:$OS}"; }   # IMAGE is set when restored from an exported snapshot
 cfg_file() { echo "$INST_DIR/$NAME.env"; }
 
-instances() { find "$INST_DIR" -maxdepth 1 -name '*.env' -printf '%f\n' 2>/dev/null | sed 's/\.env$//' | sort; }
+instances() { find "$INST_DIR" -maxdepth 1 -name '*.env' ! -name '*.vpn.env' -printf '%f\n' 2>/dev/null | sed 's/\.env$//' | sort; }
 exists()  { docker container inspect "$(cname)" >/dev/null 2>&1; }
 running() { [ "$(docker container inspect -f '{{.State.Running}}' "$(cname)" 2>/dev/null)" = true ]; }
 
@@ -186,7 +186,9 @@ build_image() { # [--fresh]
   local extra=()
   [ "${1:-}" = --fresh ] && extra=(--pull --no-cache)
   info "Building image sandlada:$OS from ${BASE_IMAGE[$OS]}"
-  docker build "${extra[@]}" -t "sandlada:$OS" \
+  # --network host: the build only fetches distro packages and tools, and a bridge network is
+  # often blocked by a VPN app on the host (e.g. Mullvad's firewall drops forwarded traffic).
+  docker build "${extra[@]}" --network host -t "sandlada:$OS" \
     --build-arg BASE_IMAGE="${BASE_IMAGE[$OS]}" --build-arg OS="$OS" \
     -f "$ROOT/image/Dockerfile" "$ROOT/image"
 }
@@ -703,6 +705,18 @@ cmd_vpn() {
   printf 'DNS: DNS-over-TLS via the tunnel (gluetun) · kill switch: on\n'
 }
 cmd_vpn_logs() { resolve_name; require_cfg; docker logs -f --tail 50 "$(gname)"; }
+cmd_vpn_ping() { # [host]: ping from inside the VPN gateway, so the packets go through the tunnel
+  resolve_name; require_cfg
+  use_vpn || die "'$NAME' has no VPN to ping through"
+  [ "$(docker container inspect -f '{{.State.Running}}' "$(gname)" 2>/dev/null)" = true ] \
+    || die "VPN gateway $(gname) is not running. Start it with 'make up NAME=$NAME', see why with 'make vpn-logs NAME=$NAME'"
+  local h hosts=("$@"); [ ${#hosts[@]} -gt 0 ] || hosts=(9.9.9.9 quad9.net)   # an IP tests the tunnel, a name also tests DNS
+  for h in "${hosts[@]}"; do
+    info "Pinging $h through the VPN"
+    docker exec "$(gname)" ping -c 4 -W 3 "$h" && ok "$h reachable through the VPN" \
+      || warn "No reply from $h (some VPN providers drop ICMP: compare with 'make vpn' and 'make vpn-logs')"
+  done
+}
 cmd_shell() { resolve_name; ensure_running; docker exec -it -e TERM -e COLORTERM -u dev -w /home/dev/work "$(cname)" bash; }
 cmd_tui()   { resolve_name; ensure_running; docker exec -it -e TERM -e COLORTERM -u dev -w /home/dev/work "$(cname)" zellij attach --create sandlada; }
 cmd_exec()  { resolve_name; ensure_running; docker exec -it -u dev -w /home/dev/work "$(cname)" "$@"; }
@@ -959,6 +973,7 @@ sandlåda: one isolated container per project for AI coding agents
   make update [NAME=x]         update agents and mise tools
   make firewall [NAME=x]       re-apply firewall (refreshes strict allowlist IPs)
   make vpn [NAME=x]            VPN status and exit location   (make vpn-logs for gateway logs)
+  make vpn-ping [NAME=x] [HOST=x]   ping through the VPN tunnel (default: 9.9.9.9 and quad9.net)
   make rebuild [NAME=x]        rebuild image from scratch, recreate container, keep home
   make wipe   [NAME=x]         DELETE everything in the container and recreate it fresh
   make destroy [NAME=x]        DELETE the container, its home and its settings
@@ -993,6 +1008,7 @@ main() {
     firewall) cmd_firewall ;;
     vpn)      cmd_vpn ;;
     vpn-logs) cmd_vpn_logs ;;
+    vpn-ping) cmd_vpn_ping "$@" ;;
     update)   cmd_update ;;
     rebuild)  cmd_rebuild ;;
     wipe)     cmd_wipe ;;

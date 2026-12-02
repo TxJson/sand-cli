@@ -7,7 +7,7 @@ SANDLADA_INSTANCE := $(if $(filter command line,$(origin NAME)),$(NAME))
 export SANDLADA_INSTANCE
 
 .DEFAULT_GOAL := help
-.PHONY: code help setup list status up down shell tui ports cp-in cp-out update firewall vpn vpn-logs \
+.PHONY: code help setup list status up down shell tui ports cp-in cp-out update firewall vpn vpn-logs vpn-ping \
         rebuild wipe destroy build logs export import
 
 help:            ## Show commands
@@ -54,6 +54,9 @@ vpn:             ## VPN status and exit location
 
 vpn-logs:        ## Follow VPN gateway logs
 	@$(SANDLADA) vpn-logs
+
+vpn-ping:        ## Ping through the VPN tunnel: make vpn-ping [HOST=1.1.1.1]
+	@$(SANDLADA) vpn-ping $(HOST)
 
 logs:            ## Follow container logs
 	@$(SANDLADA) logs
