@@ -6,7 +6,8 @@ cd "$(dirname "$0")/.."
 
 posix=(image/build/packages.sh image/build/families/*.sh)
 bash_files=(bin/sand lib/*.sh install.sh scripts/*.sh tests/e2e.sh image/build/tools.sh image/build/user.sh
-            image/rootfs/opt/sand/firewall.sh image/rootfs/usr/local/bin/*)
+            image/rootfs/opt/sand/firewall.sh image/rootfs/usr/local/bin/*
+            .github/actions/install-test/linux.sh)
 # cross-module globals are defined in other lib/ files
 excludes="SC2154,SC2034,SC1091"
 

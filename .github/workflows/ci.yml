@@ -53,8 +53,17 @@ jobs:
   install:
     # Install on Linux (rpm, deb, pacman, install.sh), macOS (Homebrew) and Windows (install.ps1)
     needs: dist
-    uses: ./.github/workflows/install-tests.yml
-    with: { artifact: dist-unsigned }
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with: { sparse-checkout: .github/actions }
+      - uses: ./.github/actions/install-test
+        with: { artifact: dist-unsigned }
 
   images:
     # Slow (a full image per distro): pull requests, main, manual runs and releases only

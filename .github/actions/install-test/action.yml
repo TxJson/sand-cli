@@ -1,0 +1,41 @@
+name: Install test
+description: >
+  Installs the release files in dist/ the way users do and runs sand. Linux: rpm, deb, pacman
+  and install.sh, each in a container. macOS: Homebrew. Windows: install.ps1. Used by CI
+  (unsigned build) and Release (signed build, before publishing).
+inputs:
+  artifact:
+    description: Name of the uploaded artifact holding dist/
+    required: true
+runs:
+  using: composite
+  steps:
+    - uses: actions/download-artifact@v4
+      with: { name: "${{ inputs.artifact }}", path: dist }
+
+    - name: Install in Linux containers
+      if: runner.os == 'Linux'
+      shell: bash
+      run: '"$GITHUB_ACTION_PATH/linux.sh" "$PWD/dist"'
+
+    - name: brew install from the release files
+      if: runner.os == 'macOS'
+      shell: bash
+      run: |
+        tarball="$(ls "$PWD"/dist/sand-cli-*.tar.gz)"
+        # Homebrew only installs formulae from taps: use a local one, and the local tarball
+        # (the formula points at the release, which isn't published yet)
+        brew tap-new --no-git local/sandtest
+        f="$(brew --repository local/sandtest)/Formula/sand-cli.rb"
+        sed "s#^  url \".*\"#  url \"file://$tarball\"#" dist/sand-cli.rb >"$f"
+        brew install local/sandtest/sand-cli
+        sand version
+        brew test local/sandtest/sand-cli
+
+    - name: install.ps1 parses and plans the install
+      if: runner.os == 'Windows'
+      shell: pwsh
+      run: |
+        ./dist/install.ps1 -DryRun
+        Expand-Archive dist/sand-cli-*-windows.zip -DestinationPath zip
+        if (-not (Test-Path zip/sand-cli/install.ps1)) { throw "zip has no install.ps1" }
