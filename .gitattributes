@@ -1,0 +1,9 @@
+# Not part of the release tarball (scripts/dist.sh, git archive)
+.github/ export-ignore
+tests/ export-ignore
+scripts/ export-ignore
+packaging/ export-ignore
+assets/ export-ignore
+Makefile export-ignore
+.gitignore export-ignore
+.gitattributes export-ignore

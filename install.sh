@@ -13,6 +13,7 @@
 #   SAND_INSTALL_DIR   where the code goes   (default ~/.local/share/sand-cli)
 #   SAND_BIN_DIR       where `sand` is linked (default ~/.local/bin)
 #   SAND_TARBALL       install from this local tarball (offline / tests; not verified)
+#   SAND_RELEASE_DIR   install from a folder holding a release's files (verified like a download)
 #   SAND_REPO          GitHub repository     (default TxJson/sand-cli)
 #
 # Releases are verified before anything is installed: SHA256SUMS must carry a valid GPG
@@ -45,7 +46,7 @@ while [ $# -gt 0 ]; do
     --update) mode=update ;;
     --force) force=1 ;;
     --uninstall) mode=uninstall ;;
-    -h|--help) sed -n '2,19p' "$0" 2>/dev/null | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '2,20p' "$0" 2>/dev/null | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) die "Unknown option: $1 (see --help)" ;;
   esac
   shift
@@ -113,14 +114,19 @@ verify_release() { # dir: SHA256SUMS(.asc) + tarball already downloaded
 }
 
 install_tarball() {
-  need curl; need tar
+  need tar
   local tag ver tarball method
   tmp="$(mktemp -d)"; trap 'rm -rf "${tmp:-}"' EXIT
-  if [ -n "${SAND_TARBALL:-}" ]; then
+  if [ -n "${SAND_RELEASE_DIR:-}" ]; then
+    tarball="$(ls "$SAND_RELEASE_DIR"/sand-cli-*.tar.gz 2>/dev/null | head -1)"
+    [ -n "$tarball" ] || die "No sand-cli-*.tar.gz in $SAND_RELEASE_DIR"
+    verify_release "$SAND_RELEASE_DIR" "$tarball"; method=tarball
+  elif [ -n "${SAND_TARBALL:-}" ]; then
     [ -f "$SAND_TARBALL" ] || die "No such file: $SAND_TARBALL"
     warn "Installing from the local file $SAND_TARBALL (not verified)"
     tarball="$SAND_TARBALL"; method=local
   else
+    need curl
     tag="$(resolve_tag)"
     if [ -z "$tag" ]; then
       warn "No release yet: installing the development version from main. It is unsigned and unverified."

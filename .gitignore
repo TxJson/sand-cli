@@ -5,3 +5,4 @@ dist/
 *.vpn.env
 *.sand
 *.sand.enc
+__pycache__/

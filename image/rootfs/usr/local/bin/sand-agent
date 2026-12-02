@@ -109,8 +109,9 @@ case "$cmd" in
       if printf '%s\n' "$@" | grep -qxF "$a"; then install_one "$a" || rc=1
       else is_installed "$a" && { remove_one "$a" || rc=1; }; fi
     done ;;
-  # shellcheck disable=SC2048 # agent names never contain spaces
-  update)  for a in ${*:-$(names)}; do update_one "$a" || rc=1; done ;;
+  update)
+    [ $# -gt 0 ] || mapfile -t all < <(names)
+    for a in "${@:-${all[@]}}"; do update_one "$a" || rc=1; done ;;
   cmd)
     known "$1" || exit 1
     c="$(field "$1" 5)"; y="$(field "$1" 6)"

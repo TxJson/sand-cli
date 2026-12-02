@@ -1,0 +1,98 @@
+#!/usr/bin/env bats
+# Command line: help, version, argument parsing, errors.
+load helpers
+setup() { common_setup; }
+
+@test "help lists every command group" {
+  run "$REPO_ROOT/bin/sand" help
+  [ "$status" -eq 0 ]
+  for g in Containers Use "Network & VPN" "Agents & tools" Backup Images "This tool"; do
+    [[ "$output" == *"$g"* ]] || { echo "missing group: $g"; false; }
+  done
+}
+
+@test "no arguments shows help" {
+  run "$REPO_ROOT/bin/sand"
+  [ "$status" -eq 0 ]; [[ "$output" == *"usage: sand"* ]]
+}
+
+@test "version prints the VERSION file" {
+  run "$REPO_ROOT/bin/sand" version
+  [ "$status" -eq 0 ]; [ "$output" = "sand $(cat "$REPO_ROOT/VERSION")" ]
+}
+
+@test "unknown command fails" {
+  run "$REPO_ROOT/bin/sand" frobnicate
+  [ "$status" -eq 1 ]; [[ "$output" == *"Unknown command 'frobnicate'"* ]]
+}
+
+@test "-n works before and after the command, --name= too, and stops at --" {
+  run sand_eval 'cmd_exec() { echo "NAME=$NAME ARGS=$*"; }; main -n box exec -- ls -n z'
+  [ "$output" = "NAME=box ARGS=-- ls -n z" ]
+  run sand_eval 'cmd_up() { echo "NAME=$NAME"; }; main up --name=other'
+  [ "$output" = "NAME=other" ]
+  run sand_eval 'cmd_up() { echo "NAME=$NAME"; }; main up -n third'
+  [ "$output" = "NAME=third" ]
+}
+
+@test "a NAME variable from the environment is ignored" {
+  NAME=hostname-from-wsl run sand_eval 'cmd_up() { echo "NAME=[$NAME]"; }; main up'
+  [ "$output" = "NAME=[]" ]
+}
+
+@test "invalid container names are rejected" {
+  run "$REPO_ROOT/bin/sand" up -n "Bad Name"
+  [ "$status" -eq 1 ]; [[ "$output" == *"Invalid name"* ]]
+}
+
+@test "commands on a missing container explain how to create it" {
+  run "$REPO_ROOT/bin/sand" up -n ghost
+  [ "$status" -eq 1 ]; [[ "$output" == *"sand setup -n ghost"* ]]
+}
+
+@test "with several containers and no terminal, -n is required" {
+  make_instance a; make_instance b
+  run "$REPO_ROOT/bin/sand" up </dev/null
+  [ "$status" -eq 1 ]; [[ "$output" == *"pick one with -n"* ]]
+}
+
+@test "list shows containers, never secret files, and status absent on one line" {
+  make_instance alpha 'NET="strict"'
+  mkdir -p "$SAND_CONFIG_DIR/secrets"; echo x >"$SAND_CONFIG_DIR/secrets/alpha.env"
+  run "$REPO_ROOT/bin/sand" list
+  [ "$status" -eq 0 ]
+  [ "${#lines[@]}" -eq 2 ]
+  [[ "${lines[1]}" == alpha*ubuntu:26.04*strict*NONE*absent* ]]
+}
+
+@test "destroy and wipe refuse without a terminal unless --yes" {
+  make_instance alpha
+  run "$REPO_ROOT/bin/sand" destroy -n alpha </dev/null
+  [ "$status" -eq 1 ]; [[ "$output" == *"--yes"* ]]
+  run "$REPO_ROOT/bin/sand" destroy -n alpha --yes
+  [ "$status" -eq 0 ]; [ ! -e "$SAND_CONFIG_DIR/instances/alpha.env" ]
+}
+
+@test "vpn-test explains when the container has no VPN" {
+  make_instance alpha
+  run "$REPO_ROOT/bin/sand" vpn-test -n alpha
+  [ "$status" -eq 1 ]; [[ "$output" == *"has no VPN"* ]]
+  run "$REPO_ROOT/bin/sand" vpn-ping -n alpha
+  [[ "$output" == *"has no VPN"* ]]
+}
+
+@test "vpn-test explains when the gateway is not running" {
+  make_instance alpha 'VPN="mullvad"' 'SECRET_STORE="plain"' 'SECRET_KEYS="WIREGUARD_PRIVATE_KEY"'
+  run "$REPO_ROOT/bin/sand" vpn-test -n alpha
+  [ "$status" -eq 1 ]; [[ "$output" == *"is not running"* ]]
+}
+
+@test "build of an image that doesn't exist fails clearly" {
+  run "$REPO_ROOT/bin/sand" build no-such/image:1
+  [ "$status" -eq 1 ]; [[ "$output" == *"Could not pull no-such/image:1"* ]]
+}
+
+@test "setup refuses to run interactively without a terminal" {
+  run "$REPO_ROOT/bin/sand" setup </dev/null
+  [ "$status" -eq 1 ]; [[ "$output" == *"--defaults"* ]]
+}

@@ -5,7 +5,7 @@ SHELL := /bin/bash
 VERSION := $(shell cat VERSION 2>/dev/null || echo 0.0.0-dev)
 BIN_DIR ?= $(HOME)/.local/bin
 
-.PHONY: help dev-install dev-uninstall icons
+.PHONY: help dev-install dev-uninstall icons lint test check images e2e dist version bump clean
 
 help: ## show this help
 	@c=$$([ -t 1 ] && [ -z "$$NO_COLOR" ] && echo 1 || echo 0); awk -v c=$$c 'BEGIN {FS = ":.*## "; c = c + 0} \
@@ -27,3 +27,41 @@ icons: ## regenerate icon sizes and sand.ico from assets/sand-512.png (needs Ima
 	@for s in 16 32 64 128 256; do magick assets/sand-512.png -resize $${s}x$${s} assets/sand-$$s.png; done
 	@magick assets/sand-512.png -define icon:auto-resize=256,128,64,48,32,16 assets/sand.ico
 	@echo "icons written to assets/"
+
+##@ Quality
+lint: ## shellcheck every script (local shellcheck or its container)
+	@scripts/lint.sh
+
+test: ## unit, installer and terminal UI tests (bats + python)
+	@scripts/test.sh
+
+check: lint test ## everything CI runs except the image builds
+
+##@ Images & end-to-end
+images: ## build images   OS=<distro id or image> (default: every distro in image/distros.conf)
+	@for d in $(or $(OS),$$(grep -v '^\s*\(#\|$$\)' image/distros.conf | cut -d'|' -f1 | xargs)); do \
+	  echo "==> $$d"; bin/sand build "$$d" || exit 1; done
+
+e2e: ## build, create, check network rules, destroy   OS=<distro id or image> (default ubuntu)
+	@tests/e2e.sh $(or $(OS),ubuntu)
+
+##@ Release
+dist: ## tarball + installer (with release key) + SHA256SUMS into dist/
+	@scripts/dist.sh
+
+version: ## current VERSION, latest tag, and whether the release workflow would publish
+	@latest="$$(git tag -l 'v*' | sort -V | tail -1)"; echo "VERSION: $(VERSION)   latest tag: $${latest:-none}"; \
+	if git rev-parse -q --verify "refs/tags/v$(VERSION)" >/dev/null; then echo "v$(VERSION) already exists: bump VERSION to release"; \
+	else echo "the release workflow would publish v$(VERSION)"; fi
+
+bump: ## bump VERSION and add a CHANGELOG heading   PART=patch|minor|major
+	@IFS=. read -r ma mi pa <<<"$(VERSION)"; case "$(or $(PART),patch)" in \
+	  major) ma=$$((ma+1)); mi=0; pa=0;; minor) mi=$$((mi+1)); pa=0;; patch) pa=$$((pa+1));; \
+	  *) echo "PART must be patch, minor or major" >&2; exit 1;; esac; \
+	new="$$ma.$$mi.$$pa"; echo "$$new" > VERSION; \
+	{ printf '## v%s (unreleased)\n\n- \n\n' "$$new"; cat CHANGELOG.md 2>/dev/null; } > CHANGELOG.md.tmp && mv CHANGELOG.md.tmp CHANGELOG.md; \
+	echo "VERSION $(VERSION) -> $$new (fill in CHANGELOG.md, commit, then run the Release workflow)"
+
+##@ Housekeeping
+clean: ## remove dist/ and test temp files
+	@rm -rf dist .test-tmp && echo "cleaned"

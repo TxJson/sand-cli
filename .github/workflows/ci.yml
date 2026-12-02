@@ -1,0 +1,55 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+  workflow_call:   # the Release workflow runs everything first
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}-${{ github.event_name }}
+  cancel-in-progress: ${{ github.event_name != 'workflow_call' }}
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: shellcheck
+        run: make lint
+      - name: make help lists every documented target
+        run: |
+          documented=$(grep -E '^[a-zA-Z0-9_-]+:.*## ' Makefile | cut -d: -f1 | sort)
+          listed=$(make help | awk 'NF && $1 !~ /:$/ {print $1}' | sort)
+          missing=$(comm -23 <(echo "$documented") <(echo "$listed"))
+          [ -z "$missing" ] || { echo "missing from make help: $missing"; exit 1; }
+
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install bats
+        run: sudo apt-get update -q && sudo apt-get install -yq bats
+      - name: Unit, installer and terminal UI tests
+        run: make test
+
+  images:
+    # Slow (a full image per distro): pull requests, main, manual runs and releases only
+    if: github.event_name != 'push' || github.ref == 'refs/heads/main'
+    needs: [lint, test]
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        distro: [ubuntu, debian, fedora, rocky, alma, arch, alpine]
+    # Alpine is experimental: report, but don't block
+    continue-on-error: ${{ matrix.distro == 'alpine' }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build image
+        run: bin/sand build ${{ matrix.distro }}
+      - name: End-to-end (create, network rules, destroy)
+        run: tests/e2e.sh ${{ matrix.distro }}
