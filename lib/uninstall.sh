@@ -21,7 +21,7 @@ purge_everything() { # every container, its volume/network/gateway, settings, se
   imgs="$(docker image ls --format '{{.Repository}}:{{.Tag}}' 2>/dev/null | grep '^sand:' || true)"
   # shellcheck disable=SC2086
   [ -z "$imgs" ] || { docker image rm $imgs >/dev/null 2>&1 || true; ok "Removed images: $(echo $imgs)"; }
-  rm -rf "$CONFIG_DIR" "${XDG_RUNTIME_DIR:-/tmp}/sand"
+  rm -rf "$CONFIG_DIR" "$(NAME=x; dirname "$(runtime_dir)")"
   ok "Removed settings ($CONFIG_DIR)"
 }
 
