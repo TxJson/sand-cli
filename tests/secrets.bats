@@ -49,3 +49,18 @@ roundtrip() { # backend
   SAND_SECRET_STORE=plain run sand_eval choose_secret_backend
   [ "$output" = plain ]
 }
+
+@test "a failed save keeps the previous credentials" {
+  roundtrip plain
+  mkdir -p "$BATS_TEST_TMPDIR/bin"; printf '#!/bin/sh\nexit 1\n' >"$BATS_TEST_TMPDIR/bin/secret-tool"; chmod +x "$BATS_TEST_TMPDIR/bin/secret-tool"
+  PATH="$BATS_TEST_TMPDIR/bin:$PATH" DBUS_SESSION_BUS_ADDRESS=x run sand_eval 'NAME=t; SECRET_STORE=secret-tool SECRET_KEYS="WIREGUARD_PRIVATE_KEY WG_CONF"
+    secret_put WIREGUARD_PRIVATE_KEY new; secrets_commit'
+  [ "$status" -ne 0 ]; [[ "$output" == *"Could not save"* ]]
+  run sand_eval 'NAME=t; SECRET_STORE=plain SECRET_KEYS="WIREGUARD_PRIVATE_KEY WG_CONF"; secret_get WIREGUARD_PRIVATE_KEY'
+  [ "$output" = 'abcd+/==' ]
+}
+
+@test "switching stores removes the old store's copy" {
+  roundtrip plain; roundtrip passphrase
+  [ -f "$SAND_CONFIG_DIR/secrets/t.enc" ]; [ ! -e "$SAND_CONFIG_DIR/secrets/t.env" ]
+}

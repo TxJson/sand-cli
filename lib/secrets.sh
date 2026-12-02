@@ -97,7 +97,7 @@ file_lines_read() { # backend -> "KEY=base64" lines
   case "$1" in
     plain) cat "$f" ;;
     passphrase)
-      local pass; pass="$(secret_passphrase)"
+      local pass; pass="$(secret_passphrase)" || exit 1
       SAND_PASS="$pass" openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -pass env:SAND_PASS <"$f" 2>/dev/null \
         || die "Could not unlock the VPN credentials of '$NAME' (wrong passphrase?)" ;;
     dpapi) local l k b; while IFS= read -r l; do k="${l%%=*}" b="${l#*=}"; [ -n "$l" ] && printf '%s=%s\n' "$k" "$(dpapi_unprotect <<<"$b" | b64enc)"; done <"$f" ;;
@@ -111,7 +111,7 @@ file_lines_write() { # backend <lines on stdin>
     case "$1" in
       plain) printf '%s\n' "$lines" >"$f" ;;
       passphrase)
-        local pass; pass="$(secret_passphrase "$([ -f "$f" ] || echo new)")"
+        local pass; pass="$(secret_passphrase new)" || exit 1
         printf '%s\n' "$lines" | SAND_PASS="$pass" openssl enc -aes-256-cbc -pbkdf2 -iter 600000 -salt -pass env:SAND_PASS >"$f.tmp" && mv "$f.tmp" "$f" ;;
       dpapi)
         local l k v; while IFS= read -r l; do k="${l%%=*}" v="${l#*=}"; [ -n "$l" ] && printf '%s=%s\n' "$k" "$(b64dec <<<"$v" | dpapi_protect)"; done <<<"$lines" >"$f.tmp" && mv "$f.tmp" "$f" ;;
@@ -121,10 +121,11 @@ file_lines_write() { # backend <lines on stdin>
 # ───────────────────────────── public API ─────────────────────────────
 secret_put() { PENDING_SECRETS["$1"]="$2"; }   # key value (stored by secrets_commit)
 
-secrets_commit() { # writes PENDING_SECRETS to SECRET_STORE, replacing this container's previous secrets
+secrets_commit() { # writes PENDING_SECRETS to SECRET_STORE, then removes this container's previous secrets
   [ ${#PENDING_SECRETS[@]} -gt 0 ] || return 0
   local k keys=""
-  secrets_delete
+  for k in "${!PENDING_SECRETS[@]}"; do keys+="$k "; done; keys="${keys% }"
+  # Write first: if storing fails (no passphrase, keyring locked), the old credentials are still there
   case "$SECRET_STORE" in
     secret-tool)
       for k in "${!PENDING_SECRETS[@]}"; do
@@ -139,11 +140,12 @@ secrets_commit() { # writes PENDING_SECRETS to SECRET_STORE, replacing this cont
       done ;;
     passphrase|plain|dpapi)
       for k in "${!PENDING_SECRETS[@]}"; do printf '%s=%s\n' "$k" "$(printf '%s' "${PENDING_SECRETS[$k]}" | b64enc)"; done \
-        | file_lines_write "$SECRET_STORE" ;;
+        | file_lines_write "$SECRET_STORE" || exit 1 ;;
     *) die "Unknown secret store '$SECRET_STORE'" ;;
   esac
-  for k in "${!PENDING_SECRETS[@]}"; do keys+="$k "; SECRET_CACHE["$k"]="${PENDING_SECRETS[$k]}"; done
-  SECRET_KEYS="${keys% }"; SECRET_CACHE_FOR="$NAME"
+  secrets_delete "$SECRET_STORE" "$keys"
+  for k in "${!PENDING_SECRETS[@]}"; do SECRET_CACHE["$k"]="${PENDING_SECRETS[$k]}"; done
+  SECRET_KEYS="$keys"; SECRET_CACHE_FOR="$NAME"
   PENDING_SECRETS=()
 }
 
@@ -172,15 +174,22 @@ secrets_load() { # fills SECRET_CACHE for $NAME (asks for the passphrase at most
 
 secret_get() { secrets_load; printf '%s' "${SECRET_CACHE[$1]:-}"; }
 
-secrets_delete() { # removes every stored secret of $NAME (all backends, so switching backends leaves nothing behind)
-  local k
+secrets_delete() { # [keep_store [keep_keys]]: removes $NAME's stored secrets from every backend
+  # (so switching backends leaves nothing behind), except keep_keys in keep_store, just written there
+  local keep="${1:-}" keep_keys=" ${2:-} " k b
   if command -v secret-tool >/dev/null && [ -n "${DBUS_SESSION_BUS_ADDRESS:-}" ]; then
-    for k in $SECRET_KEYS; do secret-tool clear service "$SECRET_SERVICE" instance "$NAME" key "$k" 2>/dev/null || true; done
+    for k in $SECRET_KEYS; do
+      [ "$keep" = secret-tool ] && [[ "$keep_keys" == *" $k "* ]] && continue
+      secret-tool clear service "$SECRET_SERVICE" instance "$NAME" key "$k" 2>/dev/null || true
+    done
   fi
   if is_macos && command -v security >/dev/null; then
-    for k in $SECRET_KEYS; do security delete-generic-password -s "$SECRET_SERVICE" -a "$NAME/$k" >/dev/null 2>&1 || true; done
+    for k in $SECRET_KEYS; do
+      [ "$keep" = keychain ] && [[ "$keep_keys" == *" $k "* ]] && continue
+      security delete-generic-password -s "$SECRET_SERVICE" -a "$NAME/$k" >/dev/null 2>&1 || true
+    done
   fi
-  rm -f "$SECRETS_DIR/$NAME.enc" "$SECRETS_DIR/$NAME.env" "$SECRETS_DIR/$NAME.dpapi"
+  for b in passphrase plain dpapi; do [ "$b" = "$keep" ] || rm -f "$(secret_file "$b")"; done
   SECRET_CACHE=(); SECRET_CACHE_FOR=""
 }
 
