@@ -29,9 +29,10 @@ manage() {
   mapfile -t all < <(sand-agent catalog | cut -f1)
   mapfile -t installed < <(sand-agent list)
   local csv; csv="$(IFS=,; echo "${installed[*]}")"
-  mapfile -t chosen < <(printf '%s\n' "${all[@]}" | gum choose --no-limit --selected="$csv" \
-      --header "Tick the agents you want installed (space = toggle, enter = apply)")
-  [ $? -ne 0 ] && return
+  local picked
+  picked="$(printf '%s\n' "${all[@]}" | gum choose --no-limit --selected="$csv" \
+      --header "Tick the agents you want installed (space = toggle, enter = apply)")" || return
+  mapfile -t chosen < <([ -z "$picked" ] || printf '%s\n' "$picked")
   gum confirm "Install/remove agents to match: ${chosen[*]:-(none)}?" || return
   sand-agent sync "${chosen[@]}"
   echo; read -rp "Done. Press Enter… " _
