@@ -90,10 +90,11 @@ cmd_setup() {
     AGENTS=""; for i in "${!cat_names[@]}"; do [ "${UI_CHECKED[i]}" = 1 ] && AGENTS+="${cat_names[i]} "; done
     AGENTS="${AGENTS% }"
 
-    local codium_note="opens with 'sand code'"; codium_bin >/dev/null 2>&1 || codium_note="VSCodium not found on this computer yet"
-    ui_select "VSCodium on this computer, connected to the container over SSH ($codium_note)" \
-      "$([ "$CODIUM" = yes ] && echo 1 || echo 0)" "no" "yes"
-    if [ "$UI_INDEX" = 1 ]; then CODIUM=yes; [ -n "$SSH_PORT" ] || SSH_PORT="$(suggest_ssh_port)"; else CODIUM=no; fi
+    local ed_note="no supported editor found on this computer yet"
+    if ed_note="$(default_editor 2>/dev/null)"; then ed_note="'sand code' opens $(editor_field "$ed_note" 2)"; fi
+    ui_select "Editor access over SSH: VS Code, VSCodium, Cursor, Zed, JetBrains... ($ed_note)" \
+      "$([ "$SSH_ACCESS" = yes ] && echo 1 || echo 0)" "no" "yes"
+    if [ "$UI_INDEX" = 1 ]; then SSH_ACCESS=yes; [ -n "$SSH_PORT" ] || SSH_PORT="$(suggest_ssh_port)"; else SSH_ACCESS=no; fi
 
     while true; do
       ui_input "Ports to publish on localhost (N, A-B, or host:container)" "$PORTS"
@@ -152,7 +153,7 @@ cmd_setup() {
     printf '  VPN: %s\n' "$(use_vpn && echo "$VPN ($VPN_TYPE${VPN_COUNTRIES:+, exit: $VPN_COUNTRIES}) · credentials: $(secret_store_label "$SECRET_STORE") · DNS: Quad9 over TLS in the tunnel" || echo "NONE (direct) · DNS: Quad9")"
     printf '  network: %s   GPU: %s   sudo: %s   cpus: %s   memory: %s\n' "$NET" "$GPU" "$SUDO" "${CPUS:-∞}" "${MEMORY:-∞}"
     printf '  agents: %s\n  ports: %s\n' "${AGENTS:-(none)}" "$PORTS"
-    printf '  VSCodium: %s\n' "$(codium_on && echo "yes (ssh on localhost:$SSH_PORT, host $(ssh_alias))" || echo no)"
+    printf '  SSH access: %s\n' "$(ssh_access_on && echo "yes (ssh on localhost:$SSH_PORT, host $(ssh_alias))" || echo no)"
     [ -n "$project" ] && printf '  copy project: %s → ~/work/\n' "$project"
     [ ${#mig[@]} -gt 0 ] && printf '  import profiles: %s\n' "$(for i in "${mig[@]}"; do printf '%s ' "${pnames[i]}"; done)"
     [ ${#del[@]} -gt 0 ] && printf '  \e[33mthen delete locally: %s\e[0m\n' "$(for i in "${del[@]}"; do printf '%s ' "${pnames[i]}"; done)"
@@ -163,7 +164,7 @@ cmd_setup() {
   # Switching VPN on/off changes the network mode, so the container must be recreated
   local had_vpn=0; [ "$(ctr_state "$(gname)")" != absent ] && had_vpn=1
   save_cfg; save_vpn
-  codium_on || codium_client_remove
+  ssh_access_on || ssh_client_remove
   if exists && { use_vpn && [ $had_vpn = 0 ] || ! use_vpn && [ $had_vpn = 1 ]; }; then docker rm -f "$(cname)" >/dev/null; fi
 
   # Test the VPN before the (slow) image build
@@ -201,6 +202,6 @@ cmd_setup() {
   echo "   sand tui -n $NAME      # zellij dashboard with the agent launcher"
   echo "   sand shell -n $NAME    # plain shell"
   echo "   sand ports -n $NAME    # browser URLs"
-  if codium_on; then echo "   sand code -n $NAME     # open VSCodium connected to the container"; fi
+  if ssh_access_on; then echo "   sand code -n $NAME     # open your editor connected to the container (or: ssh $(ssh_alias))"; fi
   [ "$failed" = 0 ] || warn "Finished with warnings (see above)"
 }

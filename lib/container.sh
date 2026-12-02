@@ -77,7 +77,7 @@ bring_up() {
 }
 finish_up() {
   firewall "$NET"; ok "Firewall: $NET"
-  if codium_on; then codium_client_setup; fi
+  if ssh_access_on; then ssh_client_setup; fi
   return 0
 }
 

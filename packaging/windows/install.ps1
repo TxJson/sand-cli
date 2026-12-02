@@ -44,8 +44,8 @@ if (-not $DryRun) {
 
 # ── uninstall ────────────────────────────────────────────────────────
 if ($Uninstall) {
-  # the installed copy's own installer, so nothing is downloaded
-  Run "uninstall sand-cli inside WSL" { wsl.exe -e bash -lc 'bash "${XDG_DATA_HOME:-$HOME/.local/share}/sand-cli/install.sh" --uninstall' }
+  # the installed copy uninstalls itself, so nothing is downloaded
+  Run "uninstall sand-cli inside WSL" { wsl.exe -e bash -lc '$HOME/.local/bin/sand uninstall --yes' }
   Run "remove $Dir and its PATH entry" {
     Remove-Item -Recurse -Force $Dir -ErrorAction SilentlyContinue
     $p = [Environment]::GetEnvironmentVariable("Path", "User")

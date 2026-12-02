@@ -12,7 +12,7 @@ maintainer: TxJson <https://github.com/TxJson>
 description: |
   Isolated Docker containers for AI coding agents, one per project.
   The sand command creates and manages them: VPN gateway with kill switch,
-  egress firewall, VSCodium over SSH, and any Linux base image.
+  egress firewall, editor access over SSH, and any Linux base image.
 vendor: TxJson
 homepage: https://github.com/TxJson/sand-cli
 

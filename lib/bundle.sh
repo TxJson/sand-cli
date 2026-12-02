@@ -118,8 +118,8 @@ cmd_import() { # file
   local p busy=0 taken; taken="$(ports_taken_elsewhere)"
   for p in $(host_ports_of "$PORTS"); do grep -qx "$p" <<<"$taken" && { busy=1; break; }; done
   if [ $busy = 1 ]; then PORTS="$(suggest_ports)"; warn "Original ports are busy here; using: $PORTS"; fi
-  if codium_on && grep -qx "$SSH_PORT" <<<"$taken"; then
-    SSH_PORT="$(suggest_ssh_port)"; warn "SSH port busy here; VSCodium will use $SSH_PORT"
+  if ssh_access_on && grep -qx "$SSH_PORT" <<<"$taken"; then
+    SSH_PORT="$(suggest_ssh_port)"; warn "SSH port busy here; SSH access will use $SSH_PORT"
   fi
   save_cfg
 

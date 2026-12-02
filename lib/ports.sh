@@ -6,8 +6,8 @@ host_part() { if [[ "$1" == *:* ]]; then echo "${1%%:*}"; else echo "$1"; fi; }
 ctr_part()  { if [[ "$1" == *:* ]]; then echo "${1#*:}"; else echo "$1"; fi; }
 
 host_ports_of() { local t; for t in $1; do expand_range "$(host_part "$t")"; done; }
-codium_on() { [ "${CODIUM:-no}" = yes ] && [ -n "${SSH_PORT:-}" ]; }
-all_host_ports() { host_ports_of "$PORTS"; if codium_on; then echo "$SSH_PORT"; fi; }
+ssh_access_on() { [ "${SSH_ACCESS:-no}" = yes ] && [ -n "${SSH_PORT:-}" ]; }
+all_host_ports() { host_ports_of "$PORTS"; if ssh_access_on; then echo "$SSH_PORT"; fi; }
 
 valid_ports() { # PORTS string -> 0 if every token is well formed
   local t re='^[0-9]+(-[0-9]+)?$'
@@ -21,7 +21,7 @@ ports_taken_elsewhere() { # host ports configured by other containers + listenin
   for n in $(instances); do
     [ "$n" = "$NAME" ] && continue
     # shellcheck disable=SC1090
-    (unset PORTS SSH_PORT CODIUM; . "$INST_DIR/$n.env"; host_ports_of "${PORTS:-}"; [ "${CODIUM:-no}" = yes ] && echo "${SSH_PORT:-}"; true)
+    (unset PORTS SSH_PORT SSH_ACCESS; . "$INST_DIR/$n.env"; host_ports_of "${PORTS:-}"; [ "${SSH_ACCESS:-no}" = yes ] && echo "${SSH_PORT:-}"; true)
   done
   listening_ports
 }
@@ -56,12 +56,12 @@ suggest_ssh_port() {
 
 port_args() {
   local t; for t in $PORTS; do printf -- '-p\n127.0.0.1:%s:%s\n' "$(host_part "$t")" "$(ctr_part "$t")"; done
-  if codium_on; then printf -- '-p\n127.0.0.1:%s:2222\n' "$SSH_PORT"; fi
+  if ssh_access_on; then printf -- '-p\n127.0.0.1:%s:2222\n' "$SSH_PORT"; fi
   return 0
 }
 
 ctr_ports_csv() {
-  { local t; for t in $PORTS; do expand_range "$(ctr_part "$t")"; done; if codium_on; then echo 2222; fi; } | sort -un | paste -sd, -
+  { local t; for t in $PORTS; do expand_range "$(ctr_part "$t")"; done; if ssh_access_on; then echo 2222; fi; } | sort -un | paste -sd, -
 }
 
 check_ports_free() {

@@ -67,7 +67,8 @@ make_release() {
 
 @test "an installer without a release key refuses to install a release" {
   make_release "$BATS_TEST_TMPDIR/rel"
-  SAND_RELEASE_DIR="$BATS_TEST_TMPDIR/rel" run bash "$REPO_ROOT/install.sh"
+  mkdir -p "$BATS_TEST_TMPDIR/bare"; cp "$REPO_ROOT/install.sh" "$BATS_TEST_TMPDIR/bare/"   # no keys/ beside it
+  SAND_RELEASE_DIR="$BATS_TEST_TMPDIR/rel" run bash "$BATS_TEST_TMPDIR/bare/install.sh"
   [ "$status" -ne 0 ]; [[ "$output" == *"no release key"* ]]
 }
 
@@ -83,4 +84,41 @@ make_release() {
 @test "the repository name is only TxJson/sand-cli" {
   run grep -rIl 'TxJson/Sandlada' "$REPO_ROOT" --exclude-dir=.git --exclude-dir=tests
   [ "$status" -ne 0 ]
+}
+
+@test "sand uninstall removes a tarball install, keeps settings" {
+  "$REPO_ROOT/scripts/dist.sh" --worktree --key /nonexistent --out "$BATS_TEST_TMPDIR/d" 2>/dev/null
+  SAND_TARBALL="$BATS_TEST_TMPDIR/d/sand-cli-$VERSION.tar.gz" bash "$REPO_ROOT/install.sh" >/dev/null 2>&1
+  make_instance keep
+  run sand uninstall --yes
+  [ "$status" -eq 0 ]
+  [ ! -e "$HOME/.local/share/sand-cli" ] && [ ! -e "$HOME/.local/bin/sand" ]
+  [ -f "$SAND_CONFIG_DIR/instances/keep.env" ]
+}
+
+@test "sand uninstall --purge also deletes containers and settings" {
+  "$REPO_ROOT/scripts/dist.sh" --worktree --key /nonexistent --out "$BATS_TEST_TMPDIR/d" 2>/dev/null
+  SAND_TARBALL="$BATS_TEST_TMPDIR/d/sand-cli-$VERSION.tar.gz" bash "$REPO_ROOT/install.sh" >/dev/null 2>&1
+  make_instance gone
+  run sand uninstall --purge --yes
+  [ "$status" -eq 0 ]; [[ "$output" == *"Destroyed 'gone'"* ]]
+  [ ! -e "$SAND_CONFIG_DIR" ] && [ ! -e "$HOME/.local/share/sand-cli" ]
+  grep -q "docker rm -f sand-gone" "$FAKE_DOCKER_LOG" || grep -q "sand-gone" "$FAKE_DOCKER_LOG"
+}
+
+@test "sand uninstall from a developer checkout only removes the link" {
+  mkdir -p "$HOME/.local/bin"; ln -s "$REPO_ROOT/bin/sand" "$HOME/.local/bin/sand"
+  run sand uninstall --yes
+  [ "$status" -eq 0 ]; [ ! -e "$HOME/.local/bin/sand" ]; [ -x "$REPO_ROOT/bin/sand" ]
+}
+
+@test "sand uninstall without a terminal or --yes refuses" {
+  run "$REPO_ROOT/bin/sand" uninstall </dev/null
+  [ "$status" -ne 0 ]; [[ "$output" == *"pass --yes"* ]]
+}
+
+@test "install.sh --uninstall refuses to delete a folder it did not install" {
+  mkdir -p "$BATS_TEST_TMPDIR/mine/bin"; touch "$BATS_TEST_TMPDIR/mine/precious"
+  SAND_INSTALL_DIR="$BATS_TEST_TMPDIR/mine" run bash "$REPO_ROOT/install.sh" --uninstall
+  [ "$status" -ne 0 ]; [ -f "$BATS_TEST_TMPDIR/mine/precious" ]
 }

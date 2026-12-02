@@ -66,6 +66,10 @@ link_bin() {
 installed_version() { cat "$DEST/VERSION" 2>/dev/null || true; }
 
 uninstall() {
+  # never delete a folder this installer didn't create (e.g. a developer's own checkout)
+  if [ -e "$DEST" ] && [ ! -f "$DEST/.install-info" ]; then
+    die "$DEST was not installed by this installer (no .install-info): remove it yourself"
+  fi
   if [ -L "$BIN_DIR/sand" ]; then
     case "$(readlink "$BIN_DIR/sand")" in "$DEST"/*) rm -f "$BIN_DIR/sand" ;; esac
   fi

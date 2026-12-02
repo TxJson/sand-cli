@@ -107,7 +107,7 @@ cmd_destroy() {
   local y; y="$(yes_flag "${1:-}")"
   resolve_name; require_cfg
   confirm_name destroy "This permanently DELETES '$NAME': container, home volume, its settings and stored VPN credentials." "$y"
-  remove_instance_resources; codium_client_remove; secrets_delete; rm -f "$(cfg_file)"
+  remove_instance_resources; ssh_client_remove; secrets_delete; rm -f "$(cfg_file)"
   rmdir "$(runtime_dir)" 2>/dev/null || true
   ok "Destroyed '$NAME'"
 }
@@ -149,7 +149,7 @@ ${b}Use${r}
   tui                        zellij dashboard (agent launcher, shell, monitor)
   shell                      plain bash shell inside
   exec [--] CMD...           run a command inside
-  code [DIR]                 open VSCodium on this computer, connected over SSH (default ~/work)
+  code [--editor E] [DIR]    open VS Code, VSCodium, Cursor or Zed connected over SSH (default ~/work)
   ports                      browser URLs for published ports
   cp-in SRC [DEST]           copy host → container (DEST under ~, default work)
   cp-out SRC [DEST]          copy container → host (DEST default .)
@@ -174,6 +174,7 @@ ${b}Images${r}
 ${b}This tool${r}
   version                    print the version
   self-update [VER] [--force]   update sand-cli the way it was installed (release, git, package)
+  uninstall [--purge] [--yes]   remove sand-cli (--purge: also every container, image and setting)
   help                       this help
 
 ${d}Settings: $CONFIG_DIR · strict allowlist: $(allowlist_file)${r}

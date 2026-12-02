@@ -39,9 +39,35 @@ release-assets.githubusercontent.com
 api.githubcopilot.com
 api.individual.githubcopilot.com
 
-# VSCodium remote server + extensions (Open VSX)
+# ── Editors over SSH: each downloads its server into the container on first connection ──
+# Delete the groups for editors you don't use.
+
+# VSCodium: server from GitHub (above), extensions from Open VSX
 open-vsx.org
 openvsxorg.blob.core.windows.net
+
+# VS Code: server + Microsoft marketplace
+update.code.visualstudio.com
+vscode.download.prss.microsoft.com
+main.vscode-cdn.net
+marketplace.visualstudio.com
+gallerycdn.vsassets.io
+vscode.blob.core.windows.net
+
+# Cursor: server + extensions
+downloads.cursor.com
+marketplace.cursorapi.com
+
+# Zed: remote server
+zed.dev
+api.zed.dev
+
+# JetBrains Gateway: IDE backend + plugins
+download.jetbrains.com
+download-cdn.jetbrains.com
+cache-redirector.jetbrains.com
+data.services.jetbrains.com
+plugins.jetbrains.com
 
 # Other agents
 cursor.com

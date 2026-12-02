@@ -70,3 +70,25 @@ setup() { common_setup; }
   [[ "$output" == *"WIREGUARD_ADDRESSES=10.2.0.2/32"* ]]
   [[ "$output" != *PRIVATE_KEY* ]] && [[ "$output" != *PASSWORD* ]]
 }
+
+@test "editors: table lookups, SAND_EDITOR wins, unknown editor is refused" {
+  run sand_eval 'editor_field code 2; editor_field codium 3; editor_ids | paste -sd" " -'
+  [ "${lines[0]}" = "VS Code" ]; [ "${lines[1]}" = "jeanp413.open-remote-ssh" ]; [ "${lines[2]}" = "codium code cursor zed" ]
+  SAND_EDITOR=zed run sand_eval 'default_editor'
+  [ "$output" = zed ]
+  make_instance box 'SSH_ACCESS="yes"' 'SSH_PORT="2299"'
+  run "$REPO_ROOT/bin/sand" code -n box --editor vim
+  [ "$status" -ne 0 ]; [[ "$output" == *"Unknown editor 'vim'"* ]]
+}
+
+@test "sand code refuses when SSH access is off" {
+  make_instance box
+  run "$REPO_ROOT/bin/sand" code -n box
+  [ "$status" -ne 0 ]; [[ "$output" == *"SSH access is off"* ]]
+}
+
+@test "ssh config block is added once and removed cleanly, under WSL in both places" {
+  export HOME="$BATS_TEST_TMPDIR/h"; mkdir -p "$HOME/.ssh"; printf 'Host other\n  User x\n' >"$HOME/.ssh/config"
+  run sand_eval 'NAME=box SSH_PORT=2299; for d in $(ssh_client_dirs); do strip_ssh_block "$d/config"; { ssh_block; echo; cat "$d/config"; } >"$d/config.n"; mv "$d/config.n" "$d/config"; done; ssh_client_remove; cat "$HOME/.ssh/config"'
+  [ "$output" = "$(printf 'Host other\n  User x')" ]
+}

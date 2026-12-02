@@ -1,4 +1,4 @@
-# SSH server for VSCodium (Open Remote - SSH). Runs as the unprivileged dev user,
+# SSH server for editors (VS Code, VSCodium, Cursor, Zed, JetBrains). Runs as the unprivileged dev user,
 # started by sand-sshd. Key login only; published on 127.0.0.1 of the host only.
 Port 2222
 ListenAddress 0.0.0.0

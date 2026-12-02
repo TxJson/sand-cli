@@ -79,11 +79,11 @@ allowlist_file() { if [ -f "$USER_ALLOWLIST" ]; then echo "$USER_ALLOWLIST"; els
 # ───────────────────────────── settings ─────────────────────────────
 # Non-secret settings only. Secrets (VPN keys, passwords) live in the secret store, see secrets.sh.
 CFG_KEYS=(BASE_IMAGE FAMILY NET GPU SUDO AGENTS PORTS CPUS MEMORY VPN VPN_TYPE VPN_COUNTRIES WG_ADDRESSES
-          SECRET_STORE SECRET_KEYS IMAGE CODIUM SSH_PORT)
+          SECRET_STORE SECRET_KEYS IMAGE SSH_ACCESS SSH_PORT)
 
 load_cfg() {
   BASE_IMAGE="$DEFAULT_IMAGE" FAMILY=apt NET=nolan GPU=no SUDO=yes AGENTS="" PORTS="" CPUS=4 MEMORY=8g
-  VPN="" VPN_TYPE=wireguard VPN_COUNTRIES="" WG_ADDRESSES="" SECRET_STORE="" SECRET_KEYS="" IMAGE="" CODIUM=no SSH_PORT=""
+  VPN="" VPN_TYPE=wireguard VPN_COUNTRIES="" WG_ADDRESSES="" SECRET_STORE="" SECRET_KEYS="" IMAGE="" SSH_ACCESS=no SSH_PORT=""
   CONFIGURED=0
   if [ -f "$(cfg_file)" ]; then
     # shellcheck disable=SC1090
