@@ -38,7 +38,7 @@ case "$mode" in
       if [ "$vpn" = vpn ]; then  # gluetun's health and MTU checks
         for ip in 1.1.1.1 1.0.0.1 8.8.8.8 8.8.4.4; do iptables -w -A "$CHAIN" -d "$ip" -j RETURN; done
       fi
-      while read -r line; do
+      while read -r line || [ -n "$line" ]; do
         entry="${line%%#*}"; entry="$(echo "$entry" | tr -d '[:space:]')"
         [ -z "$entry" ] && continue
         if [[ "$entry" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+(/[0-9]+)?$ ]]; then   # IP or CIDR range
