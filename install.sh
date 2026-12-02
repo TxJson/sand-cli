@@ -97,7 +97,12 @@ resolve_tag() { # latest -> vX.Y.Z, or empty when the repo has no release yet
 }
 
 verify_release() { # dir: SHA256SUMS(.asc) + tarball already downloaded
-  local d="$1" tarball="$2" gnupg expected
+  local d="$1" tarball="$2" gnupg expected here
+  # an installed copy (used by `sand self-update`) carries the key next to itself
+  here="$(cd "$(dirname "$0")" 2>/dev/null && pwd || true)"
+  if [ -z "$(printf '%s' "$RELEASE_KEY" | tr -d '[:space:]')" ] && [ -f "$here/keys/sand-release.asc" ]; then
+    RELEASE_KEY="$(cat "$here/keys/sand-release.asc")"
+  fi
   [ -n "$(printf '%s' "$RELEASE_KEY" | tr -d '[:space:]')" ] \
     || die "This installer has no release key (it is a development copy). Use the install.sh attached to a release."
   need gpg "to verify the release signature; install gnupg"

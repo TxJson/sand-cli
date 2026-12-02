@@ -1,0 +1,170 @@
+name: Release
+
+# Manual: Actions → Release → Run workflow. Publishes VERSION if it hasn't been released yet.
+# Needs the 'release' environment with secrets RELEASE_GPG_PRIVATE_KEY and RELEASE_GPG_PASSPHRASE
+# (see scripts/release-key.sh) and keys/sand-release.asc committed.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+      publish: ${{ steps.v.outputs.publish }}
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - id: v
+        name: Check VERSION against existing tags
+        run: |
+          v="$(cat VERSION)"
+          [[ "$v" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::VERSION '$v' is not X.Y.Z"; exit 1; }
+          latest="$(git tag -l 'v*' | sort -V | tail -1)"
+          echo "version=$v" >>"$GITHUB_OUTPUT"
+          if git rev-parse -q --verify "refs/tags/v$v" >/dev/null; then
+            echo "::notice::v$v is already released. Bump VERSION (make bump) to publish a new release."
+            echo "publish=false" >>"$GITHUB_OUTPUT"; exit 0
+          fi
+          if [ -n "$latest" ] && [ "$(printf '%s\n%s\n' "${latest#v}" "$v" | sort -V | tail -1)" != "$v" ]; then
+            echo "::error::VERSION $v is lower than the latest release $latest"; exit 1
+          fi
+          [ -f keys/sand-release.asc ] || { echo "::error::keys/sand-release.asc is missing: run scripts/release-key.sh"; exit 1; }
+          echo "publish=true" >>"$GITHUB_OUTPUT"
+          echo "::notice::Will publish v$v (latest release: ${latest:-none})"
+
+  ci:
+    needs: version
+    if: needs.version.outputs.publish == 'true'
+    uses: ./.github/workflows/ci.yml
+
+  build:
+    needs: [version, ci]
+    runs-on: ubuntu-latest
+    environment: release   # holds the signing key; add yourself as a required reviewer
+    steps:
+      - uses: actions/checkout@v4
+      - name: Release files and packages (signed)
+        env:
+          RELEASE_GPG_PRIVATE_KEY: ${{ secrets.RELEASE_GPG_PRIVATE_KEY }}
+          RELEASE_GPG_PASSPHRASE: ${{ secrets.RELEASE_GPG_PASSPHRASE }}
+          NFPM_PASSPHRASE: ${{ secrets.RELEASE_GPG_PASSPHRASE }}
+        run: |
+          key="$RUNNER_TEMP/signing.asc"; umask 077
+          printf '%s\n' "$RELEASE_GPG_PRIVATE_KEY" >"$key"
+          scripts/dist.sh
+          SAND_SIGNING_KEY="$key" scripts/packages.sh
+          scripts/sign.sh
+          rm -f "$key"
+      - uses: actions/upload-artifact@v4
+        with: { name: dist, path: dist/, if-no-files-found: error }
+
+  test-linux:
+    needs: build
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { image: "fedora:44",     install: "dnf -yq install --setopt=install_weak_deps=False /dist/*.noarch.rpm && rpm --import /dist/sand-release.asc && rpm -K /dist/*.noarch.rpm" }
+          - { image: "ubuntu:26.04",  install: "apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -yqq /dist/*_all.deb" }
+          - { image: "debian:trixie", install: "apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -yqq /dist/*_all.deb" }
+          - { image: "archlinux:latest", install: "pacman -Sy --noconfirm >/dev/null && pacman-key --init && pacman-key --add /dist/sand-release.asc && pacman-key --lsign-key $(gpg --with-colons --import-options show-only --import /dist/sand-release.asc | awk -F: '$1==\"fpr\"{print $10;exit}') && pacman -U --noconfirm /dist/*.pkg.tar.zst" }
+          - { image: "ubuntu:26.04",  install: "apt-get update -qq && apt-get install -yqq curl gnupg tar >/dev/null && SAND_RELEASE_DIR=/dist bash /dist/install.sh && ln -s /root/.local/bin/sand /usr/local/bin/sand" }
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { name: dist, path: dist }
+      - name: Install in ${{ matrix.image }}
+        env:
+          INSTALL: ${{ matrix.install }}
+        run: |
+          # shellcheck disable=SC2016  # expanded inside the container
+          printf '%s\n' 'set -e' "$INSTALL" 'sand help >/dev/null' 'echo "installed: $(sand version)"' >"$RUNNER_TEMP/t.sh"
+          docker run --rm -v "$PWD/dist:/dist:ro" -v "$RUNNER_TEMP/t.sh:/t.sh:ro" "${{ matrix.image }}" sh /t.sh
+
+  test-macos:
+    needs: build
+    runs-on: macos-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { name: dist, path: dist }
+      - name: brew install from the release files
+        run: |
+          tarball="$(ls "$PWD"/dist/sand-cli-*.tar.gz)"
+          # Homebrew only installs formulae from taps: use a local one, and the local tarball
+          # (the formula points at the release, which isn't published yet)
+          brew tap-new --no-git local/sandtest
+          f="$(brew --repository local/sandtest)/Formula/sand-cli.rb"
+          sed "s#^  url \".*\"#  url \"file://$tarball\"#" dist/sand-cli.rb >"$f"
+          brew install local/sandtest/sand-cli
+          sand version
+          brew test local/sandtest/sand-cli
+
+  test-windows:
+    needs: build
+    runs-on: windows-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { name: dist, path: dist }
+      - name: install.ps1 parses and plans the install
+        shell: pwsh
+        run: |
+          ./dist/install.ps1 -DryRun
+          Expand-Archive dist/sand-cli-*-windows.zip -DestinationPath zip
+          if (-not (Test-Path zip/sand-cli/install.ps1)) { throw "zip has no install.ps1" }
+
+  publish:
+    needs: [version, test-linux, test-macos, test-windows]
+    runs-on: ubuntu-latest
+    environment: release
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - uses: actions/download-artifact@v4
+        with: { name: dist, path: dist }
+      - name: Signed tag
+        env:
+          RELEASE_GPG_PRIVATE_KEY: ${{ secrets.RELEASE_GPG_PRIVATE_KEY }}
+          RELEASE_GPG_PASSPHRASE: ${{ secrets.RELEASE_GPG_PASSPHRASE }}
+        run: |
+          v="${{ needs.version.outputs.version }}"
+          export GNUPGHOME="$RUNNER_TEMP/gnupg"; mkdir -p "$GNUPGHOME"; chmod 700 "$GNUPGHOME"
+          printf '%s\n' "$RELEASE_GPG_PRIVATE_KEY" | gpg --batch --import
+          fpr="$(gpg --with-colons --list-secret-keys | awk -F: '$1=="fpr"{print $10;exit}')"
+          echo "allow-loopback-pinentry" >>"$GNUPGHOME/gpg-agent.conf"; gpgconf --reload gpg-agent
+          git config user.name "sand-cli release"; git config user.email "release@users.noreply.github.com"
+          git config user.signingkey "$fpr"
+          # shellcheck disable=SC2016  # the wrapper reads the passphrase when git runs it
+          printf '#!/bin/sh\nexec gpg --batch --pinentry-mode loopback --passphrase "$RELEASE_GPG_PASSPHRASE" "$@"\n' >"$RUNNER_TEMP/gpg-sign"
+          chmod +x "$RUNNER_TEMP/gpg-sign"; git config gpg.program "$RUNNER_TEMP/gpg-sign"
+          git tag -s "v$v" -m "sand-cli v$v" "$GITHUB_SHA"
+          git push origin "v$v"
+          echo "FPR=$fpr" >>"$GITHUB_ENV"
+      - name: Release notes
+        run: |
+          v="${{ needs.version.outputs.version }}"
+          changes="$(awk -v h="## v$v" 'index($0,h)==1 {on=1; next} on && /^## / {exit} on' CHANGELOG.md 2>/dev/null | sed '/^\s*$/d')"
+          [ -n "$changes" ] || changes="See the commits since the previous release."
+          sed -e "s#@REPO@#$GITHUB_REPOSITORY#g" -e "s#@TAG@#v$v#g" -e "s#@VERSION@#$v#g" -e "s#@FPR@#$FPR#g" \
+            packaging/release-notes.md.in | CHANGES="$changes" awk '{ if ($0=="@CHANGES@") print ENVIRON["CHANGES"]; else print }' >"$RUNNER_TEMP/notes.md"
+      - name: Publish the release
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          v="${{ needs.version.outputs.version }}"
+          gh release create "v$v" --verify-tag --title "sand-cli v$v" --notes-file "$RUNNER_TEMP/notes.md" dist/*
+      - name: Update the Homebrew formula on main
+        continue-on-error: true   # e.g. branch protection: then commit Formula/sand-cli.rb by hand
+        run: |
+          git fetch origin main && git checkout -B main origin/main
+          mkdir -p Formula && cp dist/sand-cli.rb Formula/sand-cli.rb
+          git add Formula/sand-cli.rb
+          git -c commit.gpgsign=false commit -m "Homebrew formula for v${{ needs.version.outputs.version }}" && git push origin main

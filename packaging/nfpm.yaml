@@ -1,0 +1,78 @@
+# deb, rpm and Arch packages for sand-cli, built by scripts/packages.sh with nFPM.
+# ${SAND_VERSION}, ${SAND_TREE} (the unpacked release tarball) and ${SAND_SIGNING_KEY} come
+# from the environment. Packages are architecture-independent: sand is bash scripts.
+name: sand-cli
+arch: all
+platform: linux
+version: ${SAND_VERSION}
+release: 1
+section: utils
+priority: optional
+maintainer: TxJson <https://github.com/TxJson>
+description: |
+  Isolated Docker containers for AI coding agents, one per project.
+  The sand command creates and manages them: VPN gateway with kill switch,
+  egress firewall, VSCodium over SSH, and any Linux base image.
+vendor: TxJson
+homepage: https://github.com/TxJson/sand-cli
+
+contents:
+  - src: ${SAND_TREE}/
+    dst: /usr/share/sand-cli
+    type: tree
+  - src: /usr/share/sand-cli/bin/sand
+    dst: /usr/bin/sand
+    type: symlink
+  # tells `sand self-update` to update through the package manager
+  - src: packaging/install-info/rpm
+    dst: /usr/share/sand-cli/.install-info
+    packager: rpm
+  - src: packaging/install-info/deb
+    dst: /usr/share/sand-cli/.install-info
+    packager: deb
+  - src: packaging/install-info/arch
+    dst: /usr/share/sand-cli/.install-info
+    packager: archlinux
+
+overrides:
+  rpm:
+    depends:
+      - bash
+      - curl
+      - tar
+      - gnupg2
+      - openssl
+      - (docker-ce-cli or moby-engine)
+      - (docker-buildx-plugin or docker-buildx)   # sand build uses BuildKit features
+  deb:
+    depends:
+      - bash
+      - curl
+      - tar
+      - gnupg
+      - openssl
+      - docker.io | docker-ce-cli
+      - docker-buildx | docker-buildx-plugin
+  archlinux:
+    depends:
+      - bash
+      - curl
+      - tar
+      - gnupg
+      - openssl
+      - docker
+      - docker-buildx
+    conflicts:
+      - sand   # an unrelated AUR package that also installs /usr/bin/sand
+
+rpm:
+  summary: Isolated Docker containers for AI coding agents
+  group: Development/Tools
+  signature:
+    key_file: ${SAND_SIGNING_KEY}
+deb:
+  signature:
+    key_file: ${SAND_SIGNING_KEY}
+    type: origin
+archlinux:
+  packager: TxJson <https://github.com/TxJson>

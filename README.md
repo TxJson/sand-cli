@@ -1,22 +1,69 @@
-<img src="assets/sandlada.svg" width="96" align="right" alt="sandlåda icon">
+<img src="assets/sand-128.png" width="96" align="right" alt="sand icon">
 
-# sandlåda
-
-*Sandlåda* is Swedish for "sandbox". Commands and file names use the plain spelling `sandlada`.
+# sand
 
 Isolated Docker containers for AI coding agents (Claude Code, Codex, Gemini CLI, opencode, Aider,
-Copilot CLI, Cursor Agent, Amp): **one container per project**, all traffic through a VPN.
+Copilot CLI, Cursor Agent, Amp): **one container per project**, optionally with all traffic through a VPN.
+Released as **sand-cli**; the command is `sand`.
 
-Requires Docker (with the NVIDIA container toolkit for GPU support), `make` and bash.
+## Install
+
+sand needs **Docker**: Docker Engine on Linux, Docker Desktop or OrbStack on macOS, Docker Desktop
+with WSL integration on Windows. The Linux packages install Docker for you as a dependency.
+Every release is GPG-signed, and the installers check the signature before installing anything.
+
+**Linux, any distro (installs for your user, no root):**
+```sh
+curl -fsSL https://github.com/TxJson/sand-cli/releases/latest/download/install.sh | bash
+```
+
+**Fedora / RHEL / Rocky / Alma:**
+```sh
+sudo rpm --import https://github.com/TxJson/sand-cli/releases/latest/download/sand-release.asc
+sudo dnf install https://github.com/TxJson/sand-cli/releases/latest/download/sand-cli-<version>-1.noarch.rpm
+```
+
+**Ubuntu / Debian:** download `sand-cli_<version>_all.deb` from the
+[latest release](https://github.com/TxJson/sand-cli/releases/latest), then `sudo apt install ./sand-cli_<version>_all.deb`.
+
+**Arch Linux:** download `sand-cli-<version>-1-any.pkg.tar.zst` (and its `.sig`) from the latest release,
+trust the release key once (`sudo pacman-key --add sand-release.asc && sudo pacman-key --lsign-key <fingerprint>`),
+then `sudo pacman -U sand-cli-<version>-1-any.pkg.tar.zst`.
+
+**macOS (Homebrew):**
+```sh
+brew tap TxJson/sand-cli https://github.com/TxJson/sand-cli
+brew install sand-cli
+```
+
+**Windows (PowerShell):** sand runs inside WSL2.
+1. In an **administrator** PowerShell: `wsl --install`, then restart.
+2. Install Docker Desktop and turn on *Settings → Resources → WSL integration* for your distro.
+3. In a normal PowerShell window:
+   ```powershell
+   irm https://github.com/TxJson/sand-cli/releases/latest/download/install.ps1 | iex
+   ```
+4. Open a new terminal. `sand` works from PowerShell, cmd and inside WSL.
+
+Each release page has the exact commands for that version, and how to verify downloads by hand.
+Until the first release exists, `install.sh` installs the development version from `main` (unsigned).
+
+**Update:** `sand self-update` (or `brew upgrade sand-cli`).
+**Uninstall:** `bash ~/.local/share/sand-cli/install.sh --uninstall` for the one-line install, your
+package manager for packages, or `install.ps1 -Uninstall` on Windows. Containers and `~/.config/sand` are kept.
+
+## Quick start
 
 ```
-git clone https://github.com/TxJson/Sandlada.git sandlada && cd sandlada
-make setup          # create a container (or reconfigure one), interactive
-make tui            # zellij dashboard: shell · agent launcher · btop
-make list           # all containers
-make help           # everything else
+sand setup          # create a container (or reconfigure one), interactive
+sand tui            # zellij dashboard: shell · agent launcher · btop
+sand list           # all containers
+sand help           # everything else
 ```
-`NAME=<container>` selects a container; it can be left out when only one exists.
+`-n <container>` selects a container; it can be left out when only one exists.
+
+**Working on sand itself:** clone the repo and run `make dev-install` (links `~/.local/bin/sand` to
+the checkout), then `make` lists the development targets (tests, lint, image builds, releases).
 
 ## What you get
 

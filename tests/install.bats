@@ -71,6 +71,15 @@ make_release() {
   [ "$status" -ne 0 ]; [[ "$output" == *"no release key"* ]]
 }
 
+@test "self-update of a release install verifies with the key shipped inside it" {
+  make_release "$BATS_TEST_TMPDIR/rel"
+  SAND_RELEASE_DIR="$BATS_TEST_TMPDIR/rel" bash "$BATS_TEST_TMPDIR/rel/install.sh" >/dev/null 2>&1
+  # a release tarball ships the public key in keys/; the test tree has none, so put the throwaway one there
+  mkdir -p "$HOME/.local/share/sand-cli/keys"; cp "$BATS_TEST_TMPDIR/release.asc" "$HOME/.local/share/sand-cli/keys/sand-release.asc"
+  SAND_RELEASE_DIR="$BATS_TEST_TMPDIR/rel" run sand self-update --force
+  [ "$status" -eq 0 ]; [[ "$output" == *"Signature and checksum verified"* ]]
+}
+
 @test "the repository name is only TxJson/sand-cli" {
   run grep -rIl 'TxJson/Sandlada' "$REPO_ROOT" --exclude-dir=.git --exclude-dir=tests
   [ "$status" -ne 0 ]

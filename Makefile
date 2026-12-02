@@ -5,7 +5,7 @@ SHELL := /bin/bash
 VERSION := $(shell cat VERSION 2>/dev/null || echo 0.0.0-dev)
 BIN_DIR ?= $(HOME)/.local/bin
 
-.PHONY: help dev-install dev-uninstall icons lint test check images e2e dist version bump clean
+.PHONY: help dev-install dev-uninstall icons lint test check images e2e dist version bump clean packages release-key
 
 help: ## show this help
 	@c=$$([ -t 1 ] && [ -z "$$NO_COLOR" ] && echo 1 || echo 0); awk -v c=$$c 'BEGIN {FS = ":.*## "; c = c + 0} \
@@ -48,6 +48,12 @@ e2e: ## build, create, check network rules, destroy   OS=<distro id or image> (d
 ##@ Release
 dist: ## tarball + installer (with release key) + SHA256SUMS into dist/
 	@scripts/dist.sh
+
+packages: ## rpm, deb, Arch, Homebrew formula and Windows installer into dist/ (after make dist)
+	@scripts/packages.sh
+
+release-key: ## create the release signing key once (public half to keys/), or RENEW=1 to extend it
+	@scripts/release-key.sh $(if $(RENEW),--renew)
 
 version: ## current VERSION, latest tag, and whether the release workflow would publish
 	@latest="$$(git tag -l 'v*' | sort -V | tail -1)"; echo "VERSION: $(VERSION)   latest tag: $${latest:-none}"; \

@@ -1,0 +1,77 @@
+## What's new
+
+@CHANGES@
+
+## Install
+
+sand needs **Docker** (Docker Engine on Linux, Docker Desktop or OrbStack on macOS, Docker Desktop with WSL integration on Windows). After installing, run `sand setup`.
+
+### Linux (any distro), one line
+
+```sh
+curl -fsSL https://github.com/@REPO@/releases/download/@TAG@/install.sh | bash
+```
+
+Installs into `~/.local/share/sand-cli` and links `~/.local/bin/sand`. The installer checks this release's GPG signature and checksums before installing anything. Update later with `sand self-update`.
+
+### Fedora / RHEL / Rocky / Alma (rpm)
+
+```sh
+sudo rpm --import https://github.com/@REPO@/releases/download/@TAG@/sand-release.asc
+sudo dnf install https://github.com/@REPO@/releases/download/@TAG@/sand-cli-@VERSION@-1.noarch.rpm
+```
+
+### Ubuntu / Debian (deb)
+
+```sh
+curl -fsSLO https://github.com/@REPO@/releases/download/@TAG@/sand-cli_@VERSION@_all.deb
+sudo apt install ./sand-cli_@VERSION@_all.deb
+```
+
+### Arch Linux
+
+```sh
+curl -fsSLO https://github.com/@REPO@/releases/download/@TAG@/sand-release.asc
+sudo pacman-key --add sand-release.asc && sudo pacman-key --lsign-key @FPR@
+curl -fsSLO https://github.com/@REPO@/releases/download/@TAG@/sand-cli-@VERSION@-1-any.pkg.tar.zst
+curl -fsSLO https://github.com/@REPO@/releases/download/@TAG@/sand-cli-@VERSION@-1-any.pkg.tar.zst.sig
+sudo pacman -U sand-cli-@VERSION@-1-any.pkg.tar.zst
+```
+
+Packages update with `sand self-update` too (it downloads, verifies and installs the new package).
+
+### macOS (Homebrew)
+
+```sh
+brew tap @REPO@ https://github.com/@REPO@
+brew install sand-cli
+```
+
+Update with `brew upgrade sand-cli`.
+
+### Windows (PowerShell)
+
+sand runs inside **WSL2**, and the installer sets that up for you:
+
+1. Install WSL2 if you haven't: open **PowerShell as administrator**, run `wsl --install`, and restart.
+2. Install **Docker Desktop**, then turn on *Settings → Resources → WSL integration* for your distro.
+3. Open a normal **PowerShell** window and run:
+   ```powershell
+   irm https://github.com/@REPO@/releases/download/@TAG@/install.ps1 | iex
+   ```
+4. Open a new terminal and run `sand setup`. The `sand` command works from PowerShell, cmd and inside WSL.
+
+Prefer a download? Get `sand-cli-@VERSION@-windows.zip`, unzip it, right-click `install.ps1` → *Run with PowerShell*.
+Uninstall: `& ([scriptblock]::Create((irm https://github.com/@REPO@/releases/download/@TAG@/install.ps1))) -Uninstall`
+
+`install.ps1` has no Windows code signature (Windows may warn). Its download is verified inside WSL. Check it by hand with `(Get-FileHash install.ps1).Hash` against `SHA256SUMS`.
+
+## Verify downloads
+
+Every file is listed in `SHA256SUMS`, signed by the release key `@FPR@` (`sand-release.asc`):
+
+```sh
+gpg --import sand-release.asc
+gpg --verify SHA256SUMS.asc SHA256SUMS
+sha256sum --check --ignore-missing SHA256SUMS
+```
