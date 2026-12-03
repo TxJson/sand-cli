@@ -118,7 +118,10 @@ jobs:
           printf '%s\n' "$RELEASE_GPG_PRIVATE_KEY" | gpg --batch --import
           fpr="$(gpg --with-colons --list-secret-keys | awk -F: '$1=="fpr"{print $10;exit}')"
           echo "allow-loopback-pinentry" >>"$GNUPGHOME/gpg-agent.conf"; gpgconf --reload gpg-agent
-          git config user.name "sand-cli release"; git config user.email "release@users.noreply.github.com"
+          # GitHub's own Actions bot. A made-up <name>@users.noreply.github.com address belongs to the
+          # GitHub account <name>: release@... credited the tag and formula commits to a stranger.
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git config user.signingkey "$fpr"
           # shellcheck disable=SC2016  # the wrapper reads the passphrase when git runs it
           printf '#!/bin/sh\nexec gpg --batch --pinentry-mode loopback --passphrase "$RELEASE_GPG_PASSPHRASE" "$@"\n' >"$RUNNER_TEMP/gpg-sign"
