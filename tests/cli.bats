@@ -114,3 +114,23 @@ setup() { common_setup; }
   run sand_eval "DOCKER_SOCK='$BATS_TEST_TMPDIR/sock'; main list"   # the fake docker answers: reachable anyway
   [ "$status" -eq 0 ]
 }
+
+make_bundle() { # includes -> bundle path (home.tar.gz left out on purpose: the restore step fails)
+  local b="$BATS_TEST_TMPDIR/bundle"; mkdir -p "$b"
+  printf 'version=2\nname=src\nimage=ubuntu:26.04\nincludes=%s\n' "$1" >"$b/manifest"
+  printf 'BASE_IMAGE="ubuntu:26.04"\nFAMILY="apt"\nNET="nolan"\nPORTS="3000"\n' >"$b/settings.env"
+  tar -C "$b" -cf "$BATS_TEST_TMPDIR/x.sand" .; echo "$BATS_TEST_TMPDIR/x.sand"
+}
+
+@test "a failed import removes what it created, so it can be retried" {
+  run "$REPO_ROOT/bin/sand" import "$(make_bundle 'settings home')" -n copy
+  [ "$status" -ne 0 ]; [[ "$output" == *"did not finish"* ]]
+  [ ! -e "$SAND_CONFIG_DIR/instances/copy.env" ]
+  grep -q "volume rm sand-copy-home" "$FAKE_DOCKER_LOG"
+}
+
+@test "a finished import keeps its settings" {
+  run "$REPO_ROOT/bin/sand" import "$(make_bundle settings)" -n copy
+  [ "$status" -eq 0 ]; [ -f "$SAND_CONFIG_DIR/instances/copy.env" ]
+  ! grep -q "volume rm" "$FAKE_DOCKER_LOG"
+}

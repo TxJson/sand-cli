@@ -3,6 +3,7 @@
 
 BUNDLE_VERSION=2
 RESTART_ON_EXIT=""
+IMPORTING=""   # set while an import is half done: cleanup removes what it created
 
 ask_passphrase() { # [twice] -> passphrase on stdout
   local a b
@@ -78,6 +79,14 @@ cmd_export() { # [file]
   echo "   On another computer with sand installed: sand import $(basename "$out") [-n new-name]"
 }
 
+import_rollback() { # an import failed or was interrupted: remove what it created, so it can be retried
+  warn "Import of '$NAME' did not finish: removing what it created"
+  docker volume rm "$(vname)" >/dev/null 2>&1 || true
+  [ -z "$IMAGE" ] || docker image rm "$IMAGE" >/dev/null 2>&1 || true
+  secrets_delete 2>/dev/null || true
+  rm -f "$(cfg_file)"
+}
+
 cmd_import() { # file
   local file="${1:-}"; [ -f "$file" ] || die "usage: sand import <bundle> [-n new-name]"
   local work; work="$(mktemp -d "$(dirname "$(realpath_f "$file")")/.sand-import.XXXXXX")"
@@ -99,6 +108,7 @@ cmd_import() { # file
   docker volume inspect "$(vname)" >/dev/null 2>&1 && die "Volume $(vname) already exists; pick another name with -n"
 
   info "Importing '$m_name' as '$NAME' ($m_inc)"
+  IMPORTING=1
   mkdir -p "$INST_DIR"
   cp "$work/settings.env" "$(cfg_file)"
   load_cfg
@@ -130,6 +140,7 @@ cmd_import() { # file
     docker run --rm -i -u root -v "$(vname):/home/dev" --network none --entrypoint tar "$(iname)" \
       --numeric-owner -C /home/dev -xzpf - <"$work/home.tar.gz"
   fi
+  IMPORTING=""   # everything is stored: a failed start from here on is fixed with 'sand up'
 
   if use_vpn && [ -z "$SECRET_KEYS" ]; then
     warn "This container uses a VPN ($VPN) but the bundle has no credentials."
