@@ -5,9 +5,9 @@
 class SandCli < Formula
   desc "Isolated Docker containers for AI coding agents, one per project"
   homepage "https://github.com/TxJson/sand-cli"
-  url "https://github.com/TxJson/sand-cli/releases/download/v0.2.0/sand-cli-0.2.0.tar.gz"
-  sha256 "6872133c37603bcd723fa8990e398c8d99a6a035594274c23b68b77277cf6e9c"
-  version "0.2.0"
+  url "https://github.com/TxJson/sand-cli/releases/download/v0.2.1/sand-cli-0.2.1.tar.gz"
+  sha256 "697459028f0607e2e486f6c682c8eccc2352526d65df686e6c4a8250a8425ac8"
+  version "0.2.1"
 
   depends_on "bash"      # sand needs bash 4+; macOS ships 3.2
   depends_on "gnupg"     # release signature checks
