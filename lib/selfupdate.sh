@@ -2,7 +2,7 @@
 # shellcheck shell=bash
 
 install_method() { # git | tarball | main | local | rpm | deb | arch | brew | windows | unknown
-  if [ -d "$ROOT/.git" ]; then echo git; return; fi
+  if [ -e "$ROOT/.git" ]; then echo git; return; fi   # -e: a worktree has a .git file
   local m; m="$(sed -n 's/^method=//p' "$ROOT/.install-info" 2>/dev/null)"
   echo "${m:-unknown}"
 }

@@ -104,3 +104,8 @@ setup() { common_setup; }
   run sand_eval 'CPUS=4; effective_cpus'   # Docker doesn't say: keep the setting
   [ "$output" = 4 ]
 }
+
+@test "self-update treats a git worktree as a git checkout" {
+  run sand_eval "ROOT='$BATS_TEST_TMPDIR'; echo 'gitdir: /elsewhere' >'$BATS_TEST_TMPDIR/.git'; install_method"
+  [ "$output" = git ]
+}

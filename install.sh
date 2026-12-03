@@ -81,7 +81,7 @@ uninstall() {
 # ───────────────────────────── git install ─────────────────────────────
 install_git() {
   need git
-  if [ -d "$DEST/.git" ]; then
+  if [ -e "$DEST/.git" ]; then
     say "Updating the git checkout in $DEST"; git -C "$DEST" pull --ff-only
   else
     [ -e "$DEST" ] && die "$DEST exists and is not a git checkout. Run with --uninstall first."
@@ -165,7 +165,7 @@ install_tarball() {
   tar -xzf "$tarball" -C "$new" --strip-components=1 || { rm -rf "$new"; die "Could not unpack the download"; }
   [ -x "$new/bin/sand" ] || { rm -rf "$new"; die "The download does not contain bin/sand"; }
   printf 'method=%s\n' "$method" >"$new/.install-info"
-  if [ -d "$DEST/.git" ]; then rm -rf "$new"; die "$DEST is a git checkout: update it with git (or sand self-update)"; fi
+  if [ -e "$DEST/.git" ]; then rm -rf "$new"; die "$DEST is a git checkout: update it with git (or sand self-update)"; fi
   [ -e "$DEST" ] && mv "$DEST" "$old"
   mv "$new" "$DEST"
   rm -rf "$old"
@@ -180,7 +180,7 @@ case "$mode" in
       warn "sand itself needs bash 4 or newer (this shell is ${BASH_VERSION:-unknown}). On macOS: brew install bash"
     fi
     command -v docker >/dev/null 2>&1 || warn "Docker was not found. sand needs Docker (Docker Desktop, OrbStack or Docker Engine)."
-    if [ $git = 1 ] || { [ "$mode" = update ] && [ -d "$DEST/.git" ]; }; then install_git; else install_tarball; fi
+    if [ $git = 1 ] || { [ "$mode" = update ] && [ -e "$DEST/.git" ]; }; then install_git; else install_tarball; fi
     [ "$mode" = update ] || echo "   Next: sand setup"
     ;;
 esac
