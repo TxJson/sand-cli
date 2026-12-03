@@ -20,7 +20,7 @@ mkdir -p "$out"; rm -f "$out/$name.tar.gz" "$out/install.sh"
 if [ $worktree = 1 ] || ! git rev-parse --git-dir >/dev/null 2>&1; then
   mapfile -t ignore < <(awk '$2=="export-ignore" {sub("/$","",$1); print $1}' .gitattributes)
   ex=(--exclude=./.git --exclude="./$out"); for p in "${ignore[@]}"; do ex+=(--exclude="./$p"); done
-  tar "${ex[@]}" --transform "s,^\.,$name," --sort=name --owner=0 --group=0 --numeric-owner -czf "$out/$name.tar.gz" .
+  tar "${ex[@]}" --transform "s,^\.,$name," --sort=name --owner=0 --group=0 --numeric-owner --mode=u+rwX,go+rX,go-w -czf "$out/$name.tar.gz" .
 else
   git archive --format=tar.gz --prefix="$name/" -o "$out/$name.tar.gz" HEAD
 fi

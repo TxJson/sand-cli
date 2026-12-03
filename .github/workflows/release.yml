@@ -71,8 +71,9 @@ jobs:
           RELEASE_GPG_PASSPHRASE: ${{ secrets.RELEASE_GPG_PASSPHRASE }}
           NFPM_PASSPHRASE: ${{ secrets.RELEASE_GPG_PASSPHRASE }}
         run: |
-          key="$RUNNER_TEMP/signing.asc"; umask 077
-          printf '%s\n' "$RELEASE_GPG_PRIVATE_KEY" >"$key"
+          key="$RUNNER_TEMP/signing.asc"
+          # only the key is private: a umask for the whole step made every packaged file root-only
+          ( umask 077; printf '%s\n' "$RELEASE_GPG_PRIVATE_KEY" >"$key" )
           scripts/dist.sh
           SAND_SIGNING_KEY="$key" scripts/packages.sh
           scripts/sign.sh

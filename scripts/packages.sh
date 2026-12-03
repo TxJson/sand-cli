@@ -7,6 +7,7 @@
 # the rpm and deb. Without it the packages are built unsigned (fine for local tests).
 # usage: scripts/packages.sh [--out DIR]
 set -euo pipefail
+umask 022   # the packaged files get the modes they are unpacked with: a stricter umask makes them root-only
 cd "$(dirname "$0")/.."
 NFPM_IMAGE="goreleaser/nfpm:v2.49.0"
 out=dist; [ "${1:-}" = --out ] && out="$2"
@@ -20,6 +21,7 @@ tarball="$out/sand-cli-$version.tar.gz"
 work="$(mktemp -d)"; trap 'rm -rf "$work"' EXIT
 mkdir -p "$work/tree" "$work/out" "$work/packaging"
 tar -xzf "$tarball" -C "$work/tree" --strip-components=1
+chmod -R u+rwX,go+rX,go-w "$work/tree"   # everyone can read and run sand; only root changes it
 cp -r packaging/install-info "$work/packaging/"
 signing=""
 if [ -n "${SAND_SIGNING_KEY:-}" ]; then cp "$SAND_SIGNING_KEY" "$work/signing.asc"; chmod 600 "$work/signing.asc"; signing=/build/signing.asc
