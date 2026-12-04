@@ -3,6 +3,7 @@
 - Security: importing a bundle no longer runs anything from it. Settings files are read, never sourced; imported names, ports, network modes, VPN settings and image tags are checked, a bundle's own image and VPN credentials are never taken, and archive members other than the expected files are refused.
 - Security: the firewall is put back (or the container stopped) when a command fails after relaxing it, is swapped in atomically when re-applied (no open moment, and connections opened before strict are cut), and is applied again when a container was started outside sand.
 - Security: the installer and self-update no longer fall back to the unsigned main branch when the release lookup fails; `install.sh --main` asks for it explicitly. The tools in the image are pinned by checksum, and the VPN gateway image by digest.
+- Strict mode allows all of GitHub's published address ranges: github.com answers with a different regional address almost every lookup, so the name alone failed intermittently (seen from Azure, and likely outside the US). `scripts/update-allowlist.sh` refreshes them.
 - Exports never write your logins unencrypted unless you pass `--unencrypted`. New export options: `--encrypt`, `--no-home`, `--no-system`, `--with-vpn`, `--passphrase-file` (or `SAND_BUNDLE_PASSPHRASE`).
 - Copied profiles are compared file by file (sha256) before any local copy is deleted.
 - Every command has `--help` and rejects unknown options and extra arguments with exit code 2. Scripts that passed extra arguments will now stop with a usage error.
@@ -15,6 +16,6 @@
 - `sand rebuild --image IMAGE`, and a confirmation before a rebuild drops an imported system snapshot. `sand uninstall --purge` asks you to type "purge".
 - Shell completion: `sand completion bash|zsh|fish`.
 - `install.sh --help` works when the script is piped into bash.
-- Homebrew: sand uses Homebrew's OpenSSL instead of macOS's LibreSSL. Windows: `sand.cmd` runs sand through `wsl.exe --exec`.
+- Homebrew: sand uses Homebrew's OpenSSL instead of macOS's LibreSSL. Windows: `sand.cmd` runs sand through `wsl.exe --exec`; from PowerShell, run commands whose arguments contain `& | ^ < > %` in a WSL terminal (see the README).
 - A read-only `~/.ssh/config` is left alone; sand prints the block to add by hand.
 - Existing containers are recreated once on their next start (a new tmpfs for the firewall state); home is kept.
