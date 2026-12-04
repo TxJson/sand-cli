@@ -31,6 +31,7 @@ COMMANDS=(
   "version;--version -V;;print the version;This tool"
   "self-update;upgrade;[VERSION] [--force];update sand-cli the way it was installed;This tool"
   "uninstall;;[--purge] [-y];remove sand-cli (--purge: also every container, image and setting);This tool"
+  "completion;;bash | zsh | fish;print a shell completion script;This tool"
   "help;-h --help;[COMMAND];this help, or a command's;This tool"
 )
 CMD=""   # the command being run (its table name), for usage messages
@@ -152,4 +153,116 @@ parse_command_line() {
   cmd="${cmd:-help}"
   CMD="$(canonical_cmd "$cmd")" || usage_error "Unknown command '$cmd' (see: sand help)"
   [ $help = 0 ]
+}
+
+# ───────────────────────────── shell completion ─────────────────────────────
+# Options a command takes that its usage line only sums up as [options]
+declare -A EXTRA_OPTIONS=(
+  [export]="--no-home --no-system --with-vpn --encrypt --unencrypted --passphrase-file"
+)
+
+command_options() { # name -> its options, from the usage line (plus EXTRA_OPTIONS), and -h --help
+  local args w out=""
+  args="$(command_field "$1" 3)"
+  for w in ${args//[\[\]|]/ }; do [[ "$w" == -?* ]] && [ "$w" != -- ] && out+="$w "; done
+  echo "$out${EXTRA_OPTIONS[$1]:-}${EXTRA_OPTIONS[$1]:+ }-h --help"
+}
+
+command_words() { # name -> what may follow it besides options (fixed words only; files are the shell's default)
+  case "$1" in
+    build) distro_ids ;;
+    completion) echo bash zsh fish ;;
+    help) command_names | paste -sd' ' - ;;
+  esac
+}
+
+all_command_words() { # names and the aliases that aren't options
+  local row name aliases a out=""
+  for row in "${COMMANDS[@]}"; do
+    IFS=';' read -r name aliases _ <<<"$row"
+    out+="$name "; for a in $aliases; do [[ "$a" == -* ]] || out+="$a "; done
+  done
+  echo "${out% }"
+}
+
+help_completion() {
+  echo "Load it in your shell's startup file:"
+  echo "  bash   ~/.bashrc:                    source <(sand completion bash)"
+  echo "  zsh    ~/.zshrc:                     source <(sand completion zsh)"
+  echo "  fish   ~/.config/fish/config.fish:   sand completion fish | source"
+  echo "It completes commands, their options, and container names after -n."
+}
+
+cmd_completion() { # bash | zsh | fish
+  positional 1 1 "$@"
+  case "${ARGS[0]}" in
+    bash) completion_bash ;;
+    zsh) echo '(( $+functions[compdef] )) || { autoload -U +X compinit && compinit; }'
+         echo 'autoload -U +X bashcompinit && bashcompinit'; completion_bash ;;
+    fish) completion_fish ;;
+    *) usage_error "Unknown shell '${ARGS[0]}' (bash, zsh or fish)" ;;
+  esac
+}
+
+completion_bash() {
+  local c
+  cat <<'EOF2'
+# sand completion for bash (and zsh through bashcompinit): source <(sand completion bash)
+_sand_names() {
+  local d="${SAND_CONFIG_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/sand}/instances" f
+  for f in "$d"/*.env; do [ -e "$f" ] && basename "$f" .env; done
+}
+_sand() {
+  local cur="${COMP_WORDS[COMP_CWORD]}" prev="${COMP_WORDS[COMP_CWORD-1]}" i cmd="" words=""
+  case "$prev" in
+    -n|--name) mapfile -t COMPREPLY < <(compgen -W "$(_sand_names)" -- "$cur"); return ;;
+    --editor|-e) mapfile -t COMPREPLY < <(compgen -W "codium code cursor zed" -- "$cur"); return ;;
+    --image|--passphrase-file) return ;;   # the shell's default: files
+  esac
+  for ((i = 1; i < COMP_CWORD; i++)); do
+    case "${COMP_WORDS[i]}" in -n|--name) ((i++)) ;; -*) ;; *) cmd="${COMP_WORDS[i]}"; break ;; esac
+  done
+  case "$cmd" in
+EOF2
+  printf '    "") words="%s -n --name -h --help" ;;\n' "$(all_command_words)"
+  for c in $(command_names); do
+    local names="$c" a
+    for a in $(command_field "$c" 2); do [[ "$a" == -* ]] || names+="|$a"; done
+    printf '    %s) words="%s%s%s" ;;\n' "$names" "$(command_options "$c")" "$(takes_name "$c" && echo ' -n --name')" "$(w="$(command_words "$c")"; [ -z "$w" ] || echo " $w")"
+  done
+  cat <<'EOF2'
+  esac
+  [ "$cmd" = exec ] && [ -n "${COMP_WORDS[i+1]:-}" ] && [ "$COMP_CWORD" -gt $((i + 1)) ] && return   # exec's own command
+  mapfile -t COMPREPLY < <(compgen -W "$words" -- "$cur")
+}
+complete -o default -F _sand sand
+EOF2
+}
+
+completion_fish() {
+  local c a o names summary
+  cat <<'EOF2'
+# sand completion for fish: sand completion fish | source
+function __sand_names
+    set -l d $XDG_CONFIG_HOME
+    test -n "$d"; or set d $HOME/.config
+    set -q SAND_CONFIG_DIR; and set d $SAND_CONFIG_DIR; or set d $d/sand
+    for f in $d/instances/*.env
+        basename $f .env
+    end
+end
+complete -c sand -s n -l name -x -a '(__sand_names)' -d 'container'
+complete -c sand -s h -l help -d 'help'
+EOF2
+  for c in $(command_names); do
+    summary="$(command_field "$c" 4)"; summary="${summary//@DISTROS@/…}"; summary="${summary//\'/}"
+    names="$c"; for a in $(command_field "$c" 2); do [[ "$a" == -* ]] || names+=" $a"; done
+    printf "complete -c sand -f -n __fish_use_subcommand -a '%s' -d '%s'\n" "$names" "$summary"
+    for o in $(command_options "$c"); do
+      case "$o" in -h|--help) continue ;; --*) o="-l ${o#--}" ;; -*) o="-s ${o#-}" ;; esac
+      printf "complete -c sand -n '__fish_seen_subcommand_from %s' %s\n" "$names" "$o"
+    done
+    a="$(command_words "$c")"
+    [ -z "$a" ] || printf "complete -c sand -f -n '__fish_seen_subcommand_from %s' -a '%s'\n" "$names" "$a"
+  done
 }

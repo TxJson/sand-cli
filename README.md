@@ -81,7 +81,9 @@ sand code           # open your editor connected to the container
 sand list           # all containers
 sand help           # every command
 ```
-`-n <container>` selects a container; it can be left out when only one exists.
+`-n <container>` selects a container; it can be left out when only one exists. Every command has
+`--help`. Tab completion: `source <(sand completion bash)` in `~/.bashrc` (also `zsh`, `fish`: see
+`sand completion --help`).
 
 ## What you get
 

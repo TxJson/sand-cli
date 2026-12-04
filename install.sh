@@ -1,26 +1,32 @@
 #!/usr/bin/env bash
-# sand-cli installer.
-#   curl -fsSL https://github.com/TxJson/sand-cli/releases/latest/download/install.sh | bash
-#   curl -fsSL …/install.sh | bash -s -- --version v1.2.3
-#
-# Options:
-#   --version vX.Y.Z   install that release instead of the latest
-#   --git              install a git clone of main instead (for contributors; updates with git pull)
-#   --main             install the unsigned development version from main (only when you mean it)
-#   --update           used by `sand self-update`: do nothing if already on the wanted version
-#   --force            reinstall even if already on the wanted version
-#   --uninstall        remove sand-cli (your containers and ~/.config/sand are kept)
-# Environment:
-#   SAND_INSTALL_DIR   where the code goes   (default ~/.local/share/sand-cli)
-#   SAND_BIN_DIR       where `sand` is linked (default ~/.local/bin)
-#   SAND_TARBALL       install from this local tarball (offline / tests; not verified)
-#   SAND_RELEASE_DIR   install from a folder holding a release's files (verified like a download)
-#   SAND_REPO          GitHub repository     (default TxJson/sand-cli)
-#
-# Releases are verified before anything is installed: SHA256SUMS must carry a valid GPG
-# signature from the release key below, and the tarball must match its checksum.
-# Kept compatible with bash 3.2 (macOS) on purpose.
+# sand-cli installer. Usage and options: see usage() below, or run it with --help.
 set -euo pipefail
+
+usage() { # kept in the script (not read from $0), so `curl … | bash -s -- --help` works too
+  cat <<'USAGE'
+sand-cli installer
+  curl -fsSL https://github.com/TxJson/sand-cli/releases/latest/download/install.sh | bash
+  curl -fsSL …/install.sh | bash -s -- --version v1.2.3
+
+Options:
+  --version vX.Y.Z   install that release instead of the latest
+  --git              install a git clone of main instead (for contributors; updates with git pull)
+  --main             install the unsigned development version from main (only when you mean it)
+  --update           used by `sand self-update`: do nothing if already on the wanted version
+  --force            reinstall even if already on the wanted version
+  --uninstall        remove sand-cli (your containers and ~/.config/sand are kept)
+Environment:
+  SAND_INSTALL_DIR   where the code goes   (default ~/.local/share/sand-cli)
+  SAND_BIN_DIR       where `sand` is linked (default ~/.local/bin)
+  SAND_TARBALL       install from this local tarball (offline / tests; not verified)
+  SAND_RELEASE_DIR   install from a folder holding a release's files (verified like a download)
+  SAND_REPO          GitHub repository     (default TxJson/sand-cli)
+
+Releases are verified before anything is installed: SHA256SUMS must carry a valid GPG
+signature from the release key, and the tarball must match its checksum.
+USAGE
+}
+# Kept compatible with bash 3.2 (macOS) on purpose.
 
 REPO="${SAND_REPO:-TxJson/sand-cli}"
 DEST="${SAND_INSTALL_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/sand-cli}"
@@ -50,7 +56,7 @@ while [ $# -gt 0 ]; do
     --update) mode=update ;;
     --force) force=1 ;;
     --uninstall) mode=uninstall ;;
-    -h|--help) sed -n '2,20p' "$0" 2>/dev/null | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) usage; exit 0 ;;
     *) die "Unknown option: $1 (see --help)" ;;
   esac
   shift

@@ -404,3 +404,39 @@ print("ok")' "$output"
   run "$REPO_ROOT/bin/sand" rebuild -n alpha --yes </dev/null
   [ "$status" -eq 0 ]; grep -q 'IMAGE=""' "$SAND_CONFIG_DIR/instances/alpha.env"
 }
+
+complete_sand() { # words... (the last one is being completed) -> COMPREPLY, one per line
+  bash -c 'source <("$1" completion bash); shift; COMP_WORDS=(sand "$@"); COMP_CWORD=$#; _sand; printf "%s\n" "${COMPREPLY[@]}"' _ "$REPO_ROOT/bin/sand" "$@"
+}
+
+@test "shell completion: commands, options, container names" {
+  make_instance alpha; make_instance beta
+  run "$REPO_ROOT/bin/sand" completion bash
+  [ "$status" -eq 0 ]; bash -n <<<"$output"
+  run complete_sand de
+  [ "$output" = "$(printf 'destroy')" ]
+  run complete_sand up -n ""
+  [ "$output" = "$(printf 'alpha\nbeta')" ]
+  run complete_sand export --no
+  [ "$output" = "$(printf -- '--no-home\n--no-system')" ]
+  run complete_sand -n alpha rebuild --i
+  [ "$output" = "--image" ]
+  run complete_sand build fe
+  [ "$output" = fedora ]
+  run "$REPO_ROOT/bin/sand" completion fish
+  [ "$status" -eq 0 ]; [[ "$output" == *"__fish_use_subcommand -a 'list ls status'"* ]]
+  run "$REPO_ROOT/bin/sand" completion zsh
+  [ "$status" -eq 0 ]; [[ "$output" == *bashcompinit* ]]
+  run "$REPO_ROOT/bin/sand" completion tcsh
+  [ "$status" -eq 2 ]
+}
+
+@test "install.sh --help works piped into bash too" {
+  run bash -s -- --help <"$REPO_ROOT/install.sh"
+  [ "$status" -eq 0 ]; [[ "$output" == *"--version vX.Y.Z"* ]]
+}
+
+@test "importing an unencrypted bundle prints no shell warnings" {
+  run "$REPO_ROOT/bin/sand" import "$(make_bundle settings)" -n copy
+  [ "$status" -eq 0 ]; [[ "$output" != *"null byte"* ]]; [[ "$output" != *"warning:"* ]]
+}
