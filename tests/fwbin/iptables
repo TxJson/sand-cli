@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+# Fake iptables for tests/firewall.bats: logs each call and keeps the chains and OUTPUT's jumps
+# in $FW_STATE, enough to check the order in which firewall.sh changes the rules.
+set -u
+s="$FW_STATE/$(basename "$0")"; mkdir -p "$s"; touch "$s/chains" "$s/output"
+echo "$(basename "$0") $*" >>"$FW_STATE/log"
+[ "${1:-}" = -w ] && shift
+case "$1" in
+  -L) exit 0 ;;
+  -N) grep -qx "$2" "$s/chains" && exit 1; echo "$2" >>"$s/chains" ;;
+  -F) grep -qx "$2" "$s/chains" || exit 1 ;;
+  -X) grep -qx "$2" "$s/output" && { echo "chain $2 still in use" >&2; exit 1; }
+      grep -vx "$2" "$s/chains" >"$s/c.tmp"; mv "$s/c.tmp" "$s/chains" ;;
+  -C) grep -qx "$4" "$s/output"; exit ;;
+  -I) [ "$2" = OUTPUT ] && { grep -qx "$5" "$s/chains" || exit 1; { echo "$5"; cat "$s/output"; } >"$s/o.tmp"; mv "$s/o.tmp" "$s/output"; } ;;
+  -D) [ "$2" = OUTPUT ] && { grep -qx "$4" "$s/output" || exit 1; grep -vx "$4" "$s/output" >"$s/o.tmp"; mv "$s/o.tmp" "$s/output"; } ;;
+  -A) grep -qx "$2" "$s/chains" || exit 1 ;;
+esac
+exit 0

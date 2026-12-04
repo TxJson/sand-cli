@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+# Fake getent: every name resolves to 203.0.113.<length of the name>
+echo "getent $*" >>"$FW_STATE/log"
+echo "203.0.113.${#2}  $2"
