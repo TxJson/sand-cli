@@ -6,10 +6,11 @@ tty_flags() { if is_tty; then echo -it; else echo -i; fi; }
 cmd_up()   { resolve_name; require_cfg; bring_up; finish_up; cmd_ports; }
 cmd_down() {
   resolve_name; require_cfg
-  if exists; then docker stop -t 3 "$(cname)" >/dev/null; fi
-  docker stop -t 3 "$(gname)" >/dev/null 2>&1 || true
+  local was=0
+  if running; then docker stop -t 3 "$(cname)" >/dev/null; was=1; fi
+  if gw_running; then docker stop -t 3 "$(gname)" >/dev/null 2>&1 || true; was=1; fi
   runtime_secrets_clear
-  ok "Stopped $(cname)"
+  if [ $was = 1 ]; then ok "Stopped $(cname)"; else ok "'$NAME' was not running"; fi
 }
 cmd_shell() { resolve_name; ensure_running; docker exec "$(tty_flags)" -e TERM -e COLORTERM -u dev -w /home/dev/work "$(cname)" bash; }
 cmd_tui()   { resolve_name; ensure_running; docker exec -it -e TERM -e COLORTERM -u dev -w /home/dev/work "$(cname)" zellij attach --create sand; }
@@ -18,10 +19,9 @@ cmd_exec()  {
   [ $# -gt 0 ] || usage_error "Missing the command to run"
   resolve_name; ensure_running; docker exec "$(tty_flags)" -u dev -w /home/dev/work "$(cname)" "$@"
 }
-cmd_logs()  { resolve_name; docker logs -f "$(cname)"; }
 
 cmd_ports() {
-  resolve_name; load_cfg
+  resolve_name; require_cfg
   local t h c
   echo "Published ports for '$NAME' (localhost only; servers must listen on 0.0.0.0 inside):"
   for t in $PORTS; do
@@ -57,7 +57,9 @@ cp_in() { # src dest(relative to ~)
 }
 cmd_cp_in() {
   positional 1 2 "$@"
-  resolve_name; ensure_running; cp_in "${ARGS[0]}" "${ARGS[1]:-work}"
+  local src="${ARGS[0]/#\~/$HOME}"
+  [ -e "$src" ] || die "No such file or folder: $src"   # before starting anything
+  resolve_name; ensure_running; cp_in "$src" "${ARGS[1]:-work}"
 }
 cmd_cp_out() {
   positional 1 2 "$@"

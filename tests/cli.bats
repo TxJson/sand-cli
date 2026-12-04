@@ -278,3 +278,15 @@ last_firewall() { grep -o 'firewall.sh [^ ]* [a-z]*' "$FAKE_DOCKER_LOG" | tail -
   [ "$status" -eq 0 ]; [ "$(last_firewall)" = strict ]
   [[ "$output" != *"restoring"* ]]
 }
+
+@test "commands check the container and their input before acting" {
+  run "$REPO_ROOT/bin/sand" ports -n ghost
+  [ "$status" -eq 1 ]; [[ "$output" == *"sand setup -n ghost"* ]]
+  make_instance alpha
+  run "$REPO_ROOT/bin/sand" down -n alpha
+  [ "$status" -eq 0 ]; [[ "$output" == *"was not running"* ]]
+  ! grep -q "docker stop" "$FAKE_DOCKER_LOG"
+  run "$REPO_ROOT/bin/sand" cp-in "$BATS_TEST_TMPDIR/missing" -n alpha
+  [ "$status" -eq 1 ]; [[ "$output" == *"No such file"* ]]
+  ! grep -qE "docker (build|create|start)" "$FAKE_DOCKER_LOG"
+}

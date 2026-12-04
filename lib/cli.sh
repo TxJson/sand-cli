@@ -18,7 +18,6 @@ COMMANDS=(
   "exec;;[--] CMD [ARGS...];run a command inside;Use"
   "code;;[--editor E] [DIR];open VS Code, VSCodium, Cursor or Zed connected over SSH (default ~/work);Use"
   "ports;;;browser URLs for published ports;Use"
-  "logs;;;follow the container's logs;Use"
   "cp-in;;SRC [DEST];copy host → container (DEST under ~, default work);Use"
   "cp-out;;SRC [DEST];copy container → host (DEST default .);Use"
   "firewall;;;re-apply the firewall (refreshes strict allowlist IPs);Network & VPN"
