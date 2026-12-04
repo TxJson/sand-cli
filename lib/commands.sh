@@ -70,7 +70,10 @@ cmd_list() { # [--json | -q]
     fi
     ctr_state "$(cname)"
     rows+=("$n|$BASE_IMAGE|$NET|${VPN:-NONE}|$CTR_STATE|${AGENTS:--}|$PORTS")
-    json+=("{\"name\":$(json_str "$n"),\"image\":$(json_str "$BASE_IMAGE"),\"network\":$(json_str "$NET"),\"vpn\":$([ -n "$VPN" ] && json_str "$VPN" || echo null),\"status\":$(json_str "$CTR_STATE"),\"agents\":$(json_list "$AGENTS"),\"ports\":$(json_list "$PORTS")}")
+    local vpn=null; [ -z "$VPN" ] || vpn="$(json_str "$VPN")"
+    json+=("$(printf '{"name":%s,"image":%s,"network":%s,"vpn":%s,"status":%s,"agents":%s,"ports":%s}' \
+      "$(json_str "$n")" "$(json_str "$BASE_IMAGE")" "$(json_str "$NET")" "$vpn" \
+      "$(json_str "$CTR_STATE")" "$(json_list "$AGENTS")" "$(json_list "$PORTS")")")
   done
 
   if [ $format = json ]; then

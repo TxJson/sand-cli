@@ -52,7 +52,10 @@ cmd_uninstall() { # [--purge] [-y|--yes]
     *) what="sand-cli from $ROOT" ;;
   esac
   keep="Your containers, their home volumes and settings are kept."
-  [ $purge = 1 ] && keep="$(printf '%sAlso deletes EVERY sand container (%s), its home volume, settings, stored VPN credentials and sand images.%s' "$C_ERR" "$(instances | paste -sd' ' -)" "$C_OFF")"
+  if [ $purge = 1 ]; then
+    keep="${C_ERR}Also deletes EVERY sand container ($(instances | paste -sd' ' -)), its home volume, settings,"
+    keep+=" stored VPN credentials and sand images.${C_OFF}"
+  fi
   info "This removes $what."
   echo "   $keep"
   if [ $yes = 0 ]; then

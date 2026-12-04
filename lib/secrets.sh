@@ -71,6 +71,19 @@ dpapi_unprotect() { # stdin blob -> value
     2>/dev/null | tr -d '\r'
 }
 
+dpapi_lines() { # protect|unprotect: "KEY=base64 value" lines <-> "KEY=DPAPI blob" lines, stdin to stdout
+  local l k v
+  while IFS= read -r l; do
+    [ -n "$l" ] || continue
+    k="${l%%=*}" v="${l#*=}"
+    if [ "$1" = protect ]; then
+      printf '%s=%s\n' "$k" "$(b64dec <<<"$v" | dpapi_protect)"
+    else
+      printf '%s=%s\n' "$k" "$(dpapi_unprotect <<<"$v" | b64enc)"
+    fi
+  done
+}
+
 # ───────────────────────────── passphrase / plain files ─────────────────────────────
 secret_file() { case "$1" in passphrase) echo "$SECRETS_DIR/$NAME.enc" ;; plain) echo "$SECRETS_DIR/$NAME.env" ;; dpapi) echo "$SECRETS_DIR/$NAME.dpapi" ;; esac; }
 
@@ -100,7 +113,7 @@ file_lines_read() { # backend -> "KEY=base64" lines
       local pass; pass="$(secret_passphrase)" || exit 1
       SAND_PASS="$pass" openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -pass env:SAND_PASS <"$f" 2>/dev/null \
         || die "Could not unlock the VPN credentials of '$NAME' (wrong passphrase?)" ;;
-    dpapi) local l k b; while IFS= read -r l; do k="${l%%=*}" b="${l#*=}"; [ -n "$l" ] && printf '%s=%s\n' "$k" "$(dpapi_unprotect <<<"$b" | b64enc)"; done <"$f" ;;
+    dpapi) dpapi_lines unprotect <"$f" ;;
   esac
 }
 
@@ -114,7 +127,7 @@ file_lines_write() { # backend <lines on stdin>
         local pass; pass="$(secret_passphrase new)" || exit 1
         printf '%s\n' "$lines" | SAND_PASS="$pass" openssl enc -aes-256-cbc -pbkdf2 -iter 600000 -salt -pass env:SAND_PASS >"$f.tmp" && mv "$f.tmp" "$f" ;;
       dpapi)
-        local l k v; while IFS= read -r l; do k="${l%%=*}" v="${l#*=}"; [ -n "$l" ] && printf '%s=%s\n' "$k" "$(b64dec <<<"$v" | dpapi_protect)"; done <<<"$lines" >"$f.tmp" && mv "$f.tmp" "$f" ;;
+        dpapi_lines protect <<<"$lines" >"$f.tmp" && mv "$f.tmp" "$f" ;;
     esac )
 }
 
