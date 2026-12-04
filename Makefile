@@ -65,7 +65,7 @@ bump: ## bump VERSION and add a CHANGELOG heading   PART=patch|minor|major
 	  major) ma=$$((ma+1)); mi=0; pa=0;; minor) mi=$$((mi+1)); pa=0;; patch) pa=$$((pa+1));; \
 	  *) echo "PART must be patch, minor or major" >&2; exit 1;; esac; \
 	new="$$ma.$$mi.$$pa"; echo "$$new" > VERSION; \
-	{ printf '## v%s (unreleased)\n\n- \n\n' "$$new"; cat CHANGELOG.md 2>/dev/null; } > CHANGELOG.md.tmp && mv CHANGELOG.md.tmp CHANGELOG.md; \
+	{ printf '## v%s (unreleased)\n\n- \n\n' "$$new"; [ ! -f CHANGELOG.md ] || cat CHANGELOG.md; } > CHANGELOG.md.tmp && mv CHANGELOG.md.tmp CHANGELOG.md; \
 	echo "VERSION $(VERSION) -> $$new (fill in CHANGELOG.md, commit, then run the Release workflow)"
 
 ##@ Housekeeping
