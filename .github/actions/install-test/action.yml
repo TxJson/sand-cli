@@ -39,3 +39,37 @@ runs:
         ./dist/install.ps1 -DryRun
         Expand-Archive dist/sand-cli-*-windows.zip -DestinationPath zip
         if (-not (Test-Path zip/sand-cli/install.ps1)) { throw "zip has no install.ps1" }
+
+    - name: sand.cmd hands arguments to WSL unchanged
+      if: runner.os == 'Windows'
+      shell: powershell   # Windows PowerShell: its Add-Type can build the fake wsl.exe below
+      run: |
+        $d = Join-Path $env:RUNNER_TEMP "shim"
+        ./dist/install.ps1 -ShimOnly $d
+        # a wsl.exe that writes the arguments it got, one per line
+        Add-Type -OutputType ConsoleApplication -OutputAssembly (Join-Path $d "wsl.exe") -TypeDefinition @'
+        class FakeWsl { static void Main(string[] a) {
+          System.IO.File.WriteAllLines(System.Environment.GetEnvironmentVariable("FAKE_WSL_LOG"), a);
+        } }
+        '@
+        $env:FAKE_WSL_LOG = Join-Path $d "args.txt"
+        $env:PATH = "$d;$env:PATH"
+        $want = @('--exec', 'bash', '-lc', 'exec "$HOME/.local/bin/sand" "$@"', 'sand',
+                  'exec', '--', 'echo', 'a b', 'x&y', '50%', 'c^d', 'plain')
+        function Check($how) {
+          $got = @(Get-Content $env:FAKE_WSL_LOG)
+          if (($got -join "`n") -ne ($want -join "`n")) { return "$how passed: $($got -join ' | ')" }
+          Write-Host "OK  $how"
+        }
+        # from cmd, as the README says: & ^ % in double quotes ("50%%" is a batch file's 50%)
+        Set-Content -Encoding ASCII (Join-Path $d "t.cmd") @(
+          '@echo off',
+          '"%~dp0sand.cmd" exec -- echo "a b" "x&y" "50%%" "c^d" plain'
+        )
+        cmd.exe /c (Join-Path $d "t.cmd")
+        $bad = Check "cmd"
+        if ($bad) { throw $bad }
+        # from PowerShell: reported, not enforced (how PowerShell quotes for .cmd files varies by version)
+        & (Join-Path $d "sand.cmd") exec -- echo "a b" "x&y" "50%" "c^d" plain
+        $bad = Check "PowerShell"
+        if ($bad) { Write-Host "::warning::sand.cmd from PowerShell: $bad" }

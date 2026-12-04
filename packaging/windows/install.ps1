@@ -15,7 +15,8 @@
 param(
   [string]$Version = "@TAG@",   # filled in for each release; "latest" in a development copy
   [switch]$Uninstall,
-  [switch]$DryRun               # print what would happen, change nothing (used by CI)
+  [switch]$DryRun,              # print what would happen, change nothing (used by CI)
+  [string]$ShimOnly             # only write sand.cmd into this folder, nothing else (used by CI)
 )
 $ErrorActionPreference = "Stop"
 $Repo = "@REPO@"
@@ -27,6 +28,18 @@ function Say($m)  { Write-Host "==> $m" -ForegroundColor Cyan }
 function Ok($m)   { Write-Host "OK  $m" -ForegroundColor Green }
 function Fail($m) { Write-Host "X   $m" -ForegroundColor Red; exit 1 }
 function Run($desc, [scriptblock]$action) { if ($DryRun) { Write-Host "[dry-run] $desc" } else { & $action } }
+
+# sand.cmd: runs sand inside WSL. wsl.exe --exec starts bash directly (no shell of WSL's own in
+# between), and "$@" hands bash's arguments on unchanged; bash -l gives sand the login PATH.
+# cmd itself still reads & | ^ % < > in arguments that aren't in double quotes.
+function Write-Shim($dir) {
+  New-Item -ItemType Directory -Force -Path $dir | Out-Null
+  Set-Content -Path (Join-Path $dir "sand.cmd") -Encoding ASCII -Value @(
+    "@echo off",
+    "wsl.exe --exec bash -lc ""exec \""`$HOME/.local/bin/sand\"" \""`$@\"""" sand %*"
+  )
+}
+if ($ShimOnly) { Write-Shim $ShimOnly; exit 0 }
 
 # ── checks ───────────────────────────────────────────────────────────
 if (-not $DryRun) {
@@ -66,12 +79,7 @@ Run "download $url inside WSL and run it $arg" {
 
 # ── `sand` for PowerShell and cmd ────────────────────────────────────
 Run "write $Dir\sand.cmd and add $Dir to your PATH" {
-  New-Item -ItemType Directory -Force -Path $Dir | Out-Null
-  # forwards every argument unchanged to sand inside WSL
-  Set-Content -Path (Join-Path $Dir "sand.cmd") -Encoding ASCII -Value @(
-    "@echo off",
-    "wsl.exe -e bash -lc ""exec `$HOME/.local/bin/sand \""`$@\"""" sand %*"
-  )
+  Write-Shim $Dir
   "method=windows" | Set-Content -Path (Join-Path $Dir "install-info") -Encoding ASCII
   $p = [Environment]::GetEnvironmentVariable("Path", "User")
   if (($p -split ";") -notcontains $Dir) { [Environment]::SetEnvironmentVariable("Path", "$p;$Dir", "User") }
