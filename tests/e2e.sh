@@ -20,7 +20,11 @@ name="e2e-$(echo "$target" | tr -c 'a-z0-9' '-' | sed 's/-*$//')"
 failed=0
 pass() { printf '\033[1;32mPASS\033[0m %s\n' "$*"; }
 fail() { printf '\033[1;31mFAIL\033[0m %s\n' "$*"; failed=1; }
-cleanup() { "${sand[@]}" destroy -n "$name" --yes >/dev/null 2>&1 || true; }
+lan="sand-e2e-lan-$$"   # a web server on the container's network: stands in for the LAN
+cleanup() {
+  docker rm -f "$lan" >/dev/null 2>&1 || true
+  "${sand[@]}" destroy -n "$name" --yes >/dev/null 2>&1 || true
+}
 trap cleanup EXIT
 
 echo "==> $image as container $name"
@@ -33,6 +37,18 @@ print(next((c.get("status", "?") for c in json.load(sys.stdin) if c["name"] == s
 if [ "$state" = running ]; then pass "container is running"; else fail "container is not running ($state)"; fi
 if in_box 'curl -fsS -m 20 -o /dev/null https://github.com'; then pass "internet works"; else fail "no internet"; fi
 if in_box 'curl -sS -m 5 -o /dev/null http://169.254.169.254/'; then fail "cloud metadata IP reachable (nolan must block it)"; else pass "cloud metadata IP blocked"; fi
+
+# the LAN: reachable from an unfiltered container on the same network, but not from sand's
+net="$(docker inspect -f '{{range $k, $v := .NetworkSettings.Networks}}{{$k}}{{end}}' "sand-$name")"
+docker run -d --rm --name "$lan" --network "$net" busybox:1.37 \
+  sh -c 'echo ok >/tmp/index.html && exec httpd -f -p 8080 -h /tmp' >/dev/null
+lan_ip="$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$lan")"
+lan_blocked() { ! in_box "curl -sS -m 5 -o /dev/null http://$lan_ip:8080/"; }
+if docker run --rm --network "$net" busybox:1.37 wget -q -T 5 -O /dev/null "http://$lan_ip:8080/"; then
+  pass "LAN test server answers an unfiltered container"
+else fail "LAN test server unreachable even without the firewall"; fi
+if lan_blocked; then pass "nolan: LAN blocked"; else fail "nolan: LAN reachable"; fi
+
 if in_box 'sudo -n true'; then pass "sudo works"; else fail "sudo does not work"; fi
 if in_box 'for c in git mise zellij gh; do command -v $c >/dev/null || { echo "missing $c"; exit 1; }; done'; then pass "core tools present"; else fail "core tools missing"; fi
 if in_box 'test -w ~/work'; then pass "work folder is writable"; else fail "work folder not writable"; fi
@@ -46,6 +62,7 @@ sed -i 's/^NET=.*/NET="strict"/' "$SAND_CONFIG_DIR/instances/$name.env"
 if in_box 'curl -fsS -m 20 -o /dev/null https://github.com'; then pass "strict: allowlisted host reachable"; else fail "strict: github.com blocked"; fi
 if in_box 'curl -sS -m 8 -o /dev/null https://example.com'; then fail "strict: example.com reachable"; else pass "strict: other hosts blocked"; fi
 if in_box 'curl -sS -m 5 -o /dev/null http://169.254.169.254/'; then fail "strict: metadata IP reachable"; else pass "strict: metadata IP blocked"; fi
+if lan_blocked; then pass "strict: LAN blocked"; else fail "strict: LAN reachable"; fi
 # re-applying keeps it closed, and moves to the other chain
 "${sand[@]}" firewall -n "$name" >/dev/null 2>&1
 if in_box 'curl -sS -m 8 -o /dev/null https://example.com'; then fail "strict re-applied: example.com reachable"; else pass "strict re-applied: still blocked"; fi
