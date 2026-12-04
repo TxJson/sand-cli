@@ -5,8 +5,12 @@ echo "docker $*" >>"${FAKE_DOCKER_LOG:-/dev/null}"
 # shellcheck disable=SC2053
 [ -n "${FAKE_DOCKER_FAIL:-}" ] && [[ "$*" == $FAKE_DOCKER_FAIL ]] && { echo "fake failure" >&2; exit 1; }
 # FAKE_DOCKER_RUNNING=1: containers exist and run
-if [ -n "${FAKE_DOCKER_RUNNING:-}" ] && [ "$1 ${2:-}" = "container inspect" ]; then
-  case "$*" in *State.Status*) echo running; exit 0 ;; *) echo hash; exit 0 ;; esac
+# (FAKE_DOCKER_HASH: the sand.hash label they carry), and their image exists
+if [ -n "${FAKE_DOCKER_RUNNING:-}" ]; then
+  case "$1 ${2:-}" in
+    "container inspect") case "$*" in *State.Status*) echo running ;; *) echo "${FAKE_DOCKER_HASH:-hash}" ;; esac; exit 0 ;;
+    "image inspect") echo "sha256:fakeimage"; exit 0 ;;
+  esac
 fi
 case "$1 ${2:-}" in
   "info --format") echo "${FAKE_NCPU:-}" ;;

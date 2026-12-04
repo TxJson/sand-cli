@@ -440,3 +440,47 @@ complete_sand() { # words... (the last one is being completed) -> COMPREPLY, one
   run "$REPO_ROOT/bin/sand" import "$(make_bundle settings)" -n copy
   [ "$status" -eq 0 ]; [[ "$output" != *"null byte"* ]]; [[ "$output" != *"warning:"* ]]
 }
+
+@test "a container is recreated only when its settings or image changed" {
+  make_instance alpha
+  hash="$(FAKE_DOCKER_RUNNING=1 sand_eval 'NAME=alpha; load_cfg; config_hash')"
+  [ -n "$hash" ]
+  FAKE_DOCKER_RUNNING=1 FAKE_DOCKER_HASH="$hash" run sand_eval 'NAME=alpha; load_cfg; create_or_start'
+  [ "$status" -eq 0 ]; ! grep -q "rm -f sand-alpha" "$FAKE_DOCKER_LOG"
+  : >"$FAKE_DOCKER_LOG"
+  FAKE_DOCKER_RUNNING=1 FAKE_DOCKER_HASH=stale run sand_eval 'NAME=alpha; load_cfg; create_or_start'
+  [ "$status" -eq 0 ]; [[ "$output" == *"recreating container"* ]]; grep -q "rm -f sand-alpha" "$FAKE_DOCKER_LOG"
+  # a changed setting changes the hash
+  other="$(FAKE_DOCKER_RUNNING=1 sand_eval 'NAME=alpha; load_cfg; MEMORY=2g; config_hash')"
+  [ "$other" != "$hash" ]
+}
+
+@test "setup --defaults creates a working container without asking anything" {
+  run "$REPO_ROOT/bin/sand" setup -n box --defaults </dev/null
+  [ "$status" -eq 0 ]; [[ "$output" == *"Container 'box' is ready"* ]]
+  run sand_eval 'NAME=box; load_cfg; echo "$NET $BASE_IMAGE $FAMILY $SSH_ACCESS"'
+  [ "$output" = "nolan ubuntu:26.04 apt no" ]
+  grep -q "docker build" "$FAKE_DOCKER_LOG"
+  grep -q "docker create .*--cap-drop ALL" "$FAKE_DOCKER_LOG"
+  grep -q "sand-agent sync" "$FAKE_DOCKER_LOG"
+  [ "$(last_firewall)" = nolan ]
+}
+
+@test "sand code opens the editor on the container over SSH" {
+  export HOME="$BATS_TEST_TMPDIR/h"; mkdir -p "$HOME/.ssh" "$BATS_TEST_TMPDIR/ed"
+  printf '#!/bin/sh\necho "$*" >>"%s/editor.log"\n' "$BATS_TEST_TMPDIR" >"$BATS_TEST_TMPDIR/ed/code"; chmod +x "$BATS_TEST_TMPDIR/ed/code"
+  command -v ssh-keygen >/dev/null || skip "no ssh-keygen here"
+  make_instance box 'SSH_ACCESS="yes"' 'SSH_PORT="2299"'
+  PATH="$BATS_TEST_TMPDIR/ed:$PATH" SAND_EDITOR=code FAKE_DOCKER_RUNNING=1 run "$REPO_ROOT/bin/sand" code -n box work/app
+  [ "$status" -eq 0 ]
+  sleep 0.5   # the editor starts in the background
+  grep -q -- "--install-extension ms-vscode-remote.remote-ssh" "$BATS_TEST_TMPDIR/editor.log"
+  grep -q -- "--folder-uri vscode-remote://ssh-remote+sand-box/home/dev/work/app" "$BATS_TEST_TMPDIR/editor.log"
+  grep -q "^Host sand-box" "$HOME/.ssh/config"
+}
+
+@test "exec ends with the inner command's status, quietly" {
+  make_instance alpha
+  FAKE_DOCKER_RUNNING=1 FAKE_DOCKER_FAIL='exec -i -u dev -w /home/dev/work sand-alpha false' run "$REPO_ROOT/bin/sand" exec -n alpha false
+  [ "$status" -eq 1 ]; [[ "$output" != *"stopped:"* ]]
+}

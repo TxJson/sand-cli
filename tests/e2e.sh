@@ -36,6 +36,25 @@ if in_box 'curl -sS -m 5 -o /dev/null http://169.254.169.254/'; then fail "cloud
 if in_box 'sudo -n true'; then pass "sudo works"; else fail "sudo does not work"; fi
 if in_box 'for c in git mise zellij gh; do command -v $c >/dev/null || { echo "missing $c"; exit 1; }; done'; then pass "core tools present"; else fail "core tools missing"; fi
 if in_box 'test -w ~/work'; then pass "work folder is writable"; else fail "work folder not writable"; fi
+if in_box 'sand-agent catalog | grep -q "^claude" && sand-agent list >/dev/null'; then pass "sand-agent works"; else fail "sand-agent does not work"; fi
+if in_box 'grep -q "nolan" /run/sand/net'; then pass "firewall marker says nolan"; else fail "firewall marker missing or wrong"; fi
+if in_box 'test ! -w /run/sand/net && grep -q tmpfs <(findmnt -n -o FSTYPE /run/sand)'; then pass "firewall marker on a root-owned tmpfs"; else fail "firewall marker not on a root-owned tmpfs"; fi
+
+# ── strict: only the allowlist (github.com is in it, example.com isn't) ──
+sed -i 's/^NET=.*/NET="strict"/' "$SAND_CONFIG_DIR/instances/$name.env"
+"${sand[@]}" firewall -n "$name" >/dev/null 2>&1
+if in_box 'curl -fsS -m 20 -o /dev/null https://github.com'; then pass "strict: allowlisted host reachable"; else fail "strict: github.com blocked"; fi
+if in_box 'curl -sS -m 8 -o /dev/null https://example.com'; then fail "strict: example.com reachable"; else pass "strict: other hosts blocked"; fi
+if in_box 'curl -sS -m 5 -o /dev/null http://169.254.169.254/'; then fail "strict: metadata IP reachable"; else pass "strict: metadata IP blocked"; fi
+# re-applying keeps it closed, and moves to the other chain
+"${sand[@]}" firewall -n "$name" >/dev/null 2>&1
+if in_box 'curl -sS -m 8 -o /dev/null https://example.com'; then fail "strict re-applied: example.com reachable"; else pass "strict re-applied: still blocked"; fi
+
+# ── restarted outside sand: the rules are gone with the namespace, sand puts them back ──
+docker restart -t 1 "sand-$name" >/dev/null
+out="$("${sand[@]}" exec -n "$name" -- true 2>&1)" || true
+if [[ "$out" == *"started without its firewall"* ]]; then pass "restart outside sand detected"; else fail "restart outside sand not detected: $out"; fi
+if in_box 'curl -sS -m 8 -o /dev/null https://example.com'; then fail "after restart: example.com reachable"; else pass "after restart: strict applied again"; fi
 
 if "${sand[@]}" destroy -n "$name" --yes >/dev/null; then pass "destroyed"; else fail "destroy failed"; fi
 if [ ! -f "$SAND_CONFIG_DIR/instances/$name.env" ]; then pass "settings removed"; else fail "settings left behind"; fi
