@@ -201,12 +201,25 @@ pass `--unencrypted`.
 | command | effect |
 |---|---|
 | `sand up` / `sand down` | start (VPN → container → firewall) / stop |
-| `sand update` | update agents and mise tools |
-| `sand rebuild` | rebuild the image from scratch, recreate the container, **keep** home |
+| `sand update` | update agents and mise tools (a strict container is relaxed to nolan while it downloads, then made strict again) |
+| `sand rebuild [--image IMG]` | rebuild the image from scratch, recreate the container, **keep** home (asks before dropping an imported system snapshot) |
 | `sand wipe` | **delete** everything inside and recreate it fresh with the same settings |
 | `sand destroy` | **delete** the container, its home, its settings and its VPN credentials |
 
-Always start containers with `sand up` (they don't auto-restart) so the firewall is applied first.
+Start containers with `sand up` (they don't auto-restart) so the firewall is applied first. If one was
+started some other way (`docker start`, Docker Desktop), the next sand command notices the missing
+firewall and applies it again. After updating sand, a container may be recreated once on its next start
+when its settings changed shape; home is kept.
+
+## Scripting and troubleshooting
+
+* Data goes to stdout, progress and messages to stderr: `sand list --json`, `sand list -q` (names
+  only) and `sand ports` can be piped. `NO_COLOR=1` turns colour off.
+* Exit codes: `0` done, `1` failed, `2` wrong usage (unknown command or option). `sand exec`, `sand
+  shell` and `sand tui` end with the status of what ran inside.
+* `SAND_DEBUG=1 sand …` shows every step with its file and line.
+* Image builds no longer use the host's network. If downloads time out because a VPN app on this
+  computer blocks container traffic, `SAND_BUILD_HOST_NETWORK=1` brings the old behaviour back.
 
 ## Developing sand CLI
 
