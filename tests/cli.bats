@@ -353,3 +353,33 @@ last_firewall() { grep -o 'firewall.sh [^ ]* [a-z]*' "$FAKE_DOCKER_LOG" | tail -
   run "$REPO_ROOT/bin/sand" help
   [[ "$output" != *$'\e['* ]]
 }
+
+@test "list: JSON for scripts, names only, and columns that fit" {
+  make_instance alpha 'AGENTS="claude codex gemini"' 'PORTS="3000-3010 8080"'
+  make_instance a-much-longer-container-name 'VPN="mullvad"'
+  make_instance broken 'NET="wide"'
+  run "$REPO_ROOT/bin/sand" list --json
+  [ "$status" -eq 0 ]
+  run python3 -I -c 'import json, sys
+d = {c["name"]: c for c in json.loads(sys.argv[1])}
+a = d["alpha"]
+assert a["agents"] == ["claude", "codex", "gemini"] and a["ports"] == ["3000-3010", "8080"], a
+assert a["vpn"] is None and a["status"] == "absent" and a["network"] == "nolan", a
+assert d["a-much-longer-container-name"]["vpn"] == "mullvad"
+assert "NET" in d["broken"]["error"]
+print("ok")' "$output"
+  [ "$output" = ok ]
+  run "$REPO_ROOT/bin/sand" list -q
+  [ "$output" = "$(printf 'a-much-longer-container-name\nalpha\nbroken')" ]
+  run "$REPO_ROOT/bin/sand" list
+  # every row's IMAGE column starts where the header's does
+  col="$(awk 'NR==1 {print index($0, "IMAGE")}' <<<"$output")"
+  [ "$(awk -v c="$col" 'NR>1 && $1!="broken" && substr($0, c, 7)!="ubuntu:" {bad=1} END {print bad+0}' <<<"$output")" = 0 ]
+  run "$REPO_ROOT/bin/sand" list --json -q --bogus
+  [ "$status" -eq 2 ]
+}
+
+@test "SAND_DEBUG=1 traces with file and line" {
+  SAND_DEBUG=1 run "$REPO_ROOT/bin/sand" version
+  [ "$status" -eq 0 ]; [[ "$output" == *"+ cli.sh:"* ]]
+}

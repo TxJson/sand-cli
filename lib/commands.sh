@@ -30,20 +30,64 @@ cmd_ports() {
   done
 }
 
-cmd_list() {
-  local n fmt='%-16s %-22s %-7s %-10s %-9s %-24s %s\n'
-  # shellcheck disable=SC2059
-  printf "$fmt" NAME IMAGE NET VPN STATUS AGENTS PORTS
+help_list() {
+  echo "  --json   one JSON object per container: name, image, network, vpn, status, agents, ports"
+  echo "           (a container whose settings can't be read has name and error)"
+  echo "  -q       names only, one per line"
+}
+
+json_str() { # string -> JSON string literal
+  local s="$1"
+  s="${s//\\/\\\\}"; s="${s//\"/\\\"}"; s="${s//$'\n'/\\n}"; s="${s//$'\t'/\\t}"; s="${s//[[:cntrl:]]/}"
+  printf '"%s"' "$s"
+}
+json_list() { # words -> JSON array of strings
+  local w out="" ; for w in $1; do out+="${out:+,}$(json_str "$w")"; done; printf '[%s]' "$out"
+}
+
+cmd_list() { # [--json | -q]
+  local format=table n i w
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --json) format=json ;;
+      -q|--quiet) format=names ;;
+      -*) usage_error "Unknown option: $1" ;;
+      *) usage_error "Unexpected argument: $1" ;;
+    esac
+    shift
+  done
+  if [ $format = names ]; then instances; return 0; fi
+
+  local -a rows=() json=()
+  rows+=("NAME|IMAGE|NET|VPN|STATUS|AGENTS|PORTS")
   for n in $(instances); do
     NAME="$n"; cfg_defaults
     if ! parse_cfg "$(cfg_file)"; then
-      # shellcheck disable=SC2059
-      printf "$fmt" "$n" "(damaged settings: $CFG_ERROR)" "" "" "" "" ""
+      rows+=("$n|(damaged settings: $CFG_ERROR)|||||")
+      json+=("{\"name\":$(json_str "$n"),\"error\":$(json_str "damaged settings: $CFG_ERROR")}")
       continue
     fi
     ctr_state "$(cname)"
-    # shellcheck disable=SC2059
-    printf "$fmt" "$n" "$BASE_IMAGE" "$NET" "${VPN:-NONE}" "$CTR_STATE" "${AGENTS:--}" "$PORTS"
+    rows+=("$n|$BASE_IMAGE|$NET|${VPN:-NONE}|$CTR_STATE|${AGENTS:--}|$PORTS")
+    json+=("{\"name\":$(json_str "$n"),\"image\":$(json_str "$BASE_IMAGE"),\"network\":$(json_str "$NET"),\"vpn\":$([ -n "$VPN" ] && json_str "$VPN" || echo null),\"status\":$(json_str "$CTR_STATE"),\"agents\":$(json_list "$AGENTS"),\"ports\":$(json_list "$PORTS")}")
+  done
+
+  if [ $format = json ]; then
+    printf '['; for i in "${!json[@]}"; do [ "$i" = 0 ] || printf ','; printf '\n  %s' "${json[i]}"; done
+    [ ${#json[@]} = 0 ] && echo ']' || printf '\n]\n'
+    return 0
+  fi
+  # a table whose columns fit what is in them (the last one isn't padded)
+  local -a width=(0 0 0 0 0 0 0) col
+  local row
+  for row in "${rows[@]}"; do
+    IFS='|' read -r -a col <<<"$row"
+    for i in 0 1 2 3 4 5; do w="${col[i]:-}"; [ ${#w} -le "${width[i]}" ] || width[i]=${#w}; done
+  done
+  for row in "${rows[@]}"; do
+    IFS='|' read -r -a col <<<"$row"
+    for i in 0 1 2 3 4 5; do printf '%-*s  ' "${width[i]}" "${col[i]:-}"; done
+    printf '%s\n' "${col[6]:-}"
   done
 }
 

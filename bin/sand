@@ -32,6 +32,9 @@ cleanup() {
 }
 
 main() {
+  if [ "${SAND_DEBUG:-}" = 1 ]; then   # trace every step, with file and line
+    PS4='+ ${BASH_SOURCE[0]##*/}:${LINENO}: '; set -x
+  fi
   # The container name comes only from -n/--name. A plain $NAME from the environment is
   # ignored: WSL and some shells set it to the hostname.
   if ! parse_command_line "$@"; then command_help "$CMD"; return 0; fi

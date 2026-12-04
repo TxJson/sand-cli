@@ -28,7 +28,8 @@ echo "==> $image as container $name"
 
 in_box() { "${sand[@]}" exec -n "$name" -- bash -lc "$1"; }
 
-state="$("${sand[@]}" list | awk -v n="$name" '$1==n {print $5}')"
+state="$("${sand[@]}" list --json | python3 -I -c 'import json, sys
+print(next((c.get("status", "?") for c in json.load(sys.stdin) if c["name"] == sys.argv[1]), "absent"))' "$name")"
 if [ "$state" = running ]; then pass "container is running"; else fail "container is not running ($state)"; fi
 if in_box 'curl -fsS -m 20 -o /dev/null https://github.com'; then pass "internet works"; else fail "no internet"; fi
 if in_box 'curl -sS -m 5 -o /dev/null http://169.254.169.254/'; then fail "cloud metadata IP reachable (nolan must block it)"; else pass "cloud metadata IP blocked"; fi

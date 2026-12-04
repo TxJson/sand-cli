@@ -7,7 +7,7 @@
 # any. "@DISTROS@" in a summary is replaced by the distro ids from image/distros.conf.
 COMMANDS=(
   "setup;;[--image IMG] [--defaults] [--insecure-plain-secrets];create or reconfigure a container (interactive);Containers"
-  "list;ls status;;show all containers;Containers"
+  "list;ls status;[--json | -q];show all containers;Containers"
   "up;start;;start (VPN → container → firewall);Containers"
   "down;stop;;stop;Containers"
   "rebuild;;[--image IMG];rebuild the image from scratch, recreate the container, keep home;Containers"
