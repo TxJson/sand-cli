@@ -173,7 +173,7 @@ cmd_setup() {
   fi
 
   # Switching VPN on/off changes the network mode, so the container must be recreated
-  local had_vpn=0; [ "$(ctr_state "$(gname)")" != absent ] && had_vpn=1
+  local had_vpn=0; ctr_exists "$(gname)" && had_vpn=1
   save_cfg; save_vpn
   ssh_access_on || ssh_client_remove
   local has_vpn=0; use_vpn && has_vpn=1
@@ -181,7 +181,7 @@ cmd_setup() {
 
   # Test the VPN before the (slow) image build
   if use_vpn; then
-    [ "$(ctr_state "$(gname)")" != absent ] || check_ports_free
+    ctr_exists "$(gname)" || check_ports_free
     vpn_check_loop || warn "Continuing without a working VPN: the container has no internet until it connects"
   fi
   bring_up

@@ -45,7 +45,7 @@ create_or_start() {
   local hash cur
   docker network inspect "$(nname)" >/dev/null 2>&1 || docker network create "$(nname)" >/dev/null
   if use_vpn; then
-    [ "$(ctr_state "$(gname)")" != absent ] || check_ports_free
+    ctr_exists "$(gname)" || check_ports_free
     start_gateway || die "VPN did not connect. Check it with 'sand vpn-logs -n $NAME', or re-enter credentials with 'sand setup -n $NAME'."
   else
     exists || check_ports_free

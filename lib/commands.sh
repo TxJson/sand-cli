@@ -41,8 +41,9 @@ cmd_list() {
       printf "$fmt" "$n" "(damaged settings: $CFG_ERROR)" "" "" "" "" ""
       continue
     fi
+    ctr_state "$(cname)"
     # shellcheck disable=SC2059
-    printf "$fmt" "$n" "$BASE_IMAGE" "$NET" "${VPN:-NONE}" "$(ctr_state "$(cname)")" "${AGENTS:--}" "$PORTS"
+    printf "$fmt" "$n" "$BASE_IMAGE" "$NET" "${VPN:-NONE}" "$CTR_STATE" "${AGENTS:--}" "$PORTS"
   done
 }
 

@@ -161,6 +161,16 @@ setup() { common_setup; }
   [ "$status" -eq 0 ]
 }
 
+@test "Docker missing or not running is said plainly" {
+  run sand_eval 'PATH=/nonexistent; main list'
+  [ "$status" -eq 1 ]; [[ "$output" == *"Docker is not installed"* ]]
+  FAKE_DOCKER_FAIL='info*' run "$REPO_ROOT/bin/sand" list
+  [ "$status" -eq 1 ]; [[ "$output" == *"Docker is not running"* ]]
+  make_instance alpha
+  FAKE_DOCKER_FAIL='container inspect*' run "$REPO_ROOT/bin/sand" list
+  [ "$status" -eq 1 ]; [[ "$output" == *"Docker didn't answer"* ]]; [[ "$output" != *absent* ]]
+}
+
 make_bundle() { # includes [settings.env content] -> bundle path (home.tar.gz left out on purpose: the restore step fails)
   local b="$BATS_TEST_TMPDIR/bundle"; mkdir -p "$b"
   printf 'version=2\nname=src\nimage=ubuntu:26.04\nincludes=%s\n' "$1" >"$b/manifest"

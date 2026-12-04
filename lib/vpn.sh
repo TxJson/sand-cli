@@ -152,13 +152,13 @@ start_gateway() {
   [ -n "$SECRET_KEYS" ] || die "No VPN credentials stored for '$NAME'. Enter them with: sand setup -n $NAME"
   docker network inspect "$(nname)" >/dev/null 2>&1 || docker network create "$(nname)" >/dev/null
   hash="$(gw_hash)"
-  if [ "$(ctr_state "$(gname)")" != absent ]; then
+  if ctr_exists "$(gname)"; then
     cur="$(docker container inspect -f '{{index .Config.Labels "sand.hash"}}' "$(gname)")"
     [ "$cur" = "$hash" ] || { info "VPN settings changed: recreating gateway"; docker rm -f "$(cname)" "$(gname)" >/dev/null 2>&1 || true; }
   fi
   gw_running && return 0
   runtime_secrets_write
-  if [ "$(ctr_state "$(gname)")" = absent ]; then
+  if ! ctr_exists "$(gname)"; then
     local -a args; mapfile -t args < <(gw_args)
     docker create "${args[@]}" --label sand.hash="$hash" "$GLUETUN_IMAGE" >/dev/null
   fi
@@ -170,7 +170,7 @@ start_gateway() {
   for i in $(seq 1 45); do
     st="$(docker container inspect -f '{{.State.Health.Status}}' "$(gname)" 2>/dev/null || true)"
     if [ "$st" = healthy ]; then runtime_secrets_clear; ok "VPN connected ($(vpn_location))"; return 0; fi
-    [ "$(ctr_state "$(gname)")" = running ] || break
+    gw_running || break
     sleep 2
   done
   runtime_secrets_clear

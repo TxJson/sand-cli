@@ -40,10 +40,15 @@ refuse_sudo() { # under sudo, $HOME is root's: settings, secrets and ~ paths wou
   die "Run sand as yourself, without sudo: under sudo it uses root's settings and home ($HOME). If Docker says permission denied, $(docker_group_hint "$SUDO_USER"). (SAND_ALLOW_ROOT=1 runs as root anyway)"
 }
 
-check_docker_access() { # Docker's own error on a socket we can't open doesn't say what to do (and tempts sudo)
-  [ -z "${DOCKER_HOST:-}" ] && [ -e "$DOCKER_SOCK" ] && [ ! -w "$DOCKER_SOCK" ] || return 0
-  docker info >/dev/null 2>&1 && return 0   # another context or a wrapper reaches Docker anyway
-  die "No permission to use Docker ($DOCKER_SOCK). Don't run sand with sudo: $(docker_group_hint)"
+check_docker_access() { # Docker's own errors don't say what to do (and a socket error tempts sudo)
+  command -v docker >/dev/null \
+    || die "Docker is not installed (no 'docker' command). sand needs Docker Engine (Linux), Docker Desktop or OrbStack (macOS), or Docker Desktop with WSL integration (Windows)."
+  local err
+  err="$(docker info --format '{{.ServerVersion}}' 2>&1 >/dev/null)" && return 0
+  if [ -z "${DOCKER_HOST:-}" ] && [ -e "$DOCKER_SOCK" ] && [ ! -w "$DOCKER_SOCK" ]; then
+    die "No permission to use Docker ($DOCKER_SOCK). Don't run sand with sudo: $(docker_group_hint)"
+  fi
+  die "Docker is not running, or sand can't reach it. Start Docker (Docker Desktop: open the app; Linux: sudo systemctl start docker) and try again. Docker said: $(tail -1 <<<"$err")"
 }
 
 # ───────────────────────────── portability (Linux, macOS, WSL) ─────────────────────────────
@@ -83,13 +88,19 @@ instances() { # names of configured containers
   local f; for f in "$INST_DIR"/*.env; do [ -e "$f" ] && basename "$f" .env; done | sort
 }
 
-ctr_state() { # container -> running|exited|...|absent (never prints an empty line)
-  local s; s="$(docker container inspect -f '{{.State.Status}}' "$1" 2>/dev/null)" || s=""
-  echo "${s:-absent}"
+ctr_state() { # container -> sets CTR_STATE to running|exited|...|absent
+  # Runs in the caller's shell (not in $(...)), so a Docker error stops sand here.
+  local s
+  if s="$(docker container inspect -f '{{.State.Status}}' "$1" 2>&1)"; then CTR_STATE="${s:-absent}"; return 0; fi
+  # "absent" only when Docker says so: any other error must not look like a missing container
+  case "${s,,}" in *"no such"*) CTR_STATE=absent; return 0 ;; esac
+  die "Docker didn't answer about $1: $(tail -1 <<<"$s")"
 }
-exists()  { [ "$(ctr_state "$(cname)")" != absent ]; }
-running() { [ "$(ctr_state "$(cname)")" = running ]; }
-gw_running() { [ "$(ctr_state "$(gname)")" = running ]; }
+ctr_exists()  { ctr_state "$1"; [ "$CTR_STATE" != absent ]; }
+ctr_running() { ctr_state "$1"; [ "$CTR_STATE" = running ]; }
+exists()  { ctr_exists "$(cname)"; }
+running() { ctr_running "$(cname)"; }
+gw_running() { ctr_running "$(gname)"; }
 
 allowlist_file() { if [ -f "$USER_ALLOWLIST" ]; then echo "$USER_ALLOWLIST"; else echo "$DEFAULT_ALLOWLIST"; fi; }
 
