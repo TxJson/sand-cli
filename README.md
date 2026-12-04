@@ -182,7 +182,15 @@ sand import myproj-….sand.enc -n other   # on any computer with sand CLI insta
 A bundle holds the settings plus, as you choose, the home volume (files, logins, agents), a system snapshot
 (everything installed with `sudo`, via `docker commit`, so it is an exact replica) and the VPN credentials.
 Bundles can be encrypted (AES-256, PBKDF2), and always are when they include VPN credentials. Busy ports
-are remapped automatically on import.
+are remapped automatically on import. Import bundles only from people you trust: a system snapshot runs as given.
+
+In scripts, say what to include instead of answering questions (`sand export --help`):
+```
+SAND_BUNDLE_PASSPHRASE=… sand export -n myproj --encrypt --no-system backup.sand
+sand import backup.sand.enc -n restored --passphrase-file ~/.sand-pass
+```
+Without a terminal, a bundle holding the home volume (your logins) is never written unencrypted unless you
+pass `--unencrypted`.
 
 ## Lifecycle
 

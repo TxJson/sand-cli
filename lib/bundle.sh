@@ -5,8 +5,23 @@ BUNDLE_VERSION=2
 RESTART_ON_EXIT=""
 IMPORTING=""   # set while an import is half done: cleanup removes what it created
 
-ask_passphrase() { # [twice] -> passphrase on stdout
+# The bundle passphrase, for scripts: --passphrase-file F (first line), else SAND_BUNDLE_PASSPHRASE
+PASS_FILE=""
+given_passphrase() { # -> passphrase on stdout, or fails when none was given
+  if [ -n "$PASS_FILE" ]; then
+    [ -r "$PASS_FILE" ] || die "Can't read the passphrase file $PASS_FILE"
+    head -n1 "$PASS_FILE" | tr -d '\r\n'
+  elif [ -n "${SAND_BUNDLE_PASSPHRASE:-}" ]; then printf '%s' "$SAND_BUNDLE_PASSPHRASE"
+  else return 1; fi
+}
+
+ask_passphrase() { # [twice] -> passphrase on stdout (given, or typed in the terminal)
   local a b
+  if a="$(given_passphrase)"; then
+    [ "${1:-}" != twice ] || [ ${#a} -ge 8 ] || { echo "Use a passphrase of at least 8 characters" >&2; return 1; }
+    printf '%s\n' "$a"; return 0
+  fi
+  { : </dev/tty; } 2>/dev/null || { echo "No terminal to ask for the passphrase: use --passphrase-file or SAND_BUNDLE_PASSPHRASE" >&2; return 1; }
   IFS= read -r -s -p "Bundle passphrase: " a </dev/tty; echo >/dev/tty
   if [ "${1:-}" = twice ]; then
     IFS= read -r -s -p "Repeat passphrase: " b </dev/tty; echo >/dev/tty
@@ -16,11 +31,50 @@ ask_passphrase() { # [twice] -> passphrase on stdout
   printf '%s\n' "$a"
 }
 
-cmd_export() { # [file]
-  positional 0 1 "$@"; set -- "${ARGS[@]+"${ARGS[@]}"}"
+help_export() {
+  cat <<'EOF'
+Without options, a terminal asks what to include and whether to encrypt. With any of these
+options (or without a terminal) nothing is asked:
+  --no-home              leave out the home volume (files, logins, agents)
+  --no-system            leave out the system snapshot (packages installed with sudo)
+  --with-vpn             include the VPN credentials (always encrypted)
+  --encrypt              encrypt with a passphrase (AES-256)
+  --unencrypted          don't encrypt, even though the home volume holds your logins
+  --passphrase-file F    read the passphrase from the first line of F
+                         (or set SAND_BUNDLE_PASSPHRASE)
+A bundle with the home volume or VPN credentials is only written unencrypted with --unencrypted.
+FILE defaults to ./<name>-<date>.sand (.enc when encrypted).
+EOF
+}
+
+help_import() {
+  echo "Encrypted bundles ask for their passphrase, or read it from --passphrase-file F"
+  echo "(first line) or SAND_BUNDLE_PASSPHRASE. -n NAME imports under another name."
+  echo "Import bundles only from people you trust: a system snapshot runs as given."
+}
+
+cmd_export() { # [file] [options]
+  local inc_home=1 inc_image=1 inc_vpn=0 encrypt="" asked=0 out=""
+  PASS_FILE=""
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --no-home) inc_home=0; asked=1 ;;
+      --no-system) inc_image=0; asked=1 ;;
+      --with-vpn) inc_vpn=1; asked=1 ;;
+      --encrypt) encrypt=1; asked=1 ;;
+      --unencrypted) encrypt=0; asked=1 ;;
+      --passphrase-file) [ -n "${2:-}" ] || usage_error "--passphrase-file needs a file"; PASS_FILE="$2"; shift ;;
+      --passphrase-file=*) PASS_FILE="${1#*=}" ;;
+      --) shift; [ $# -le 1 ] || usage_error "Too many arguments"; out="${1:-}"; break ;;
+      -*) usage_error "Unknown option: $1" ;;
+      *) [ -z "$out" ] || usage_error "Only one file at a time"; out="$1" ;;
+    esac
+    shift
+  done
+  [ "$inc_vpn" = 0 ] || [ "$encrypt" != 0 ] || usage_error "VPN credentials are always encrypted: drop --unencrypted or --with-vpn"
   resolve_name; require_cfg
-  local inc_home=1 inc_image=1 inc_vpn=0 encrypt=0
-  if is_tty; then
+  [ "$inc_vpn" = 0 ] || use_vpn || die "'$NAME' has no VPN credentials to export"
+  if [ $asked = 0 ] && is_tty; then
     local labels=("Home: files, logins, installed agents & tools" "System snapshot: packages installed with sudo (exact replica, larger)")
     local pre="1 1"
     use_vpn && { labels+=("VPN credentials (forces encryption)"); pre+=" 0"; }
@@ -28,13 +82,20 @@ cmd_export() { # [file]
     inc_home="${UI_CHECKED[0]}"; inc_image="${UI_CHECKED[1]}"; use_vpn && inc_vpn="${UI_CHECKED[2]}"
     echo
     if [ "$inc_vpn" = 1 ]; then encrypt=1
-    else ui_confirm "Encrypt the bundle with a passphrase? (recommended: it contains your logins)" y && encrypt=1; fi
+    elif ui_confirm "Encrypt the bundle with a passphrase? (recommended: it contains your logins)" y; then encrypt=1
+    else encrypt=0; fi
   fi
-  if [ $encrypt = 1 ]; then SAND_PASS="$(ask_passphrase twice)" || die "No passphrase set"; export SAND_PASS; fi
+  [ "$inc_vpn" = 0 ] || encrypt=1
+  if [ -z "$encrypt" ]; then   # nothing asked and nothing said: logins are never written unencrypted silently
+    if [ "$inc_home" = 0 ]; then encrypt=0
+    elif given_passphrase >/dev/null; then encrypt=1
+    else die "The bundle would hold your logins (the home volume) unencrypted. Pass --encrypt with --passphrase-file or SAND_BUNDLE_PASSPHRASE, --no-home, or --unencrypted"; fi
+  fi
+  if [ "$encrypt" = 1 ]; then SAND_PASS="$(ask_passphrase twice)" || die "No passphrase set"; export SAND_PASS; fi
   exists || inc_image=0
 
-  local out="${1:-$PWD/$NAME-$(date +%Y%m%d-%H%M).sand}"
-  [ $encrypt = 1 ] && [[ "$out" != *.enc ]] && out="$out.enc"
+  out="${out:-$PWD/$NAME-$(date +%Y%m%d-%H%M).sand}"
+  [ "$encrypt" = 1 ] && [[ "$out" != *.enc ]] && out="$out.enc"
   local work; work="$(mktemp -d "$(realpath_f "$(dirname "$out")")/.sand-export.XXXXXX")"
   TMP_DIRS+=("$work")
 
@@ -68,7 +129,7 @@ cmd_export() { # [file]
     "$BUNDLE_VERSION" "$NAME" "$BASE_IMAGE" "$(date -u +%FT%TZ)" "$includes" >"$work/manifest"
 
   info "Writing bundle"
-  if [ $encrypt = 1 ]; then
+  if [ "$encrypt" = 1 ]; then
     tar -C "$work" -cf - . | openssl enc -aes-256-cbc -pbkdf2 -iter 600000 -salt -pass env:SAND_PASS >"$out"
   else
     tar -C "$work" -cf "$out" .
@@ -101,16 +162,27 @@ import_rollback() { # an import failed or was interrupted: remove what it create
   rm -f "$(cfg_file)"
 }
 
-cmd_import() { # file
-  positional 1 1 "$@"
-  local file="${ARGS[0]}"; [ -f "$file" ] || die "No such file: $file"
+cmd_import() { # file [--passphrase-file F]
+  local file=""
+  PASS_FILE=""
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --passphrase-file) [ -n "${2:-}" ] || usage_error "--passphrase-file needs a file"; PASS_FILE="$2"; shift ;;
+      --passphrase-file=*) PASS_FILE="${1#*=}" ;;
+      -*) usage_error "Unknown option: $1" ;;
+      *) [ -z "$file" ] || usage_error "Only one bundle at a time"; file="$1" ;;
+    esac
+    shift
+  done
+  [ -n "$file" ] || usage_error "Missing the bundle to import"
+  [ -f "$file" ] || die "No such file: $file"
   local work; work="$(mktemp -d "$(dirname "$(realpath_f "$file")")/.sand-import.XXXXXX")"
   TMP_DIRS+=("$work")
 
   local tarfile="$file"
   if [ "$(head -c 8 "$file" | tr -d '\0')" = "Salted__" ]; then
     info "Decrypting bundle"
-    SAND_PASS="$(ask_passphrase)"; export SAND_PASS
+    SAND_PASS="$(ask_passphrase)" || die "No passphrase given"; export SAND_PASS
     tarfile="$work/bundle.tar"
     openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -pass env:SAND_PASS <"$file" >"$tarfile" 2>/dev/null \
       || die "Could not decrypt (wrong passphrase?)"

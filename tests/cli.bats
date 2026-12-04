@@ -312,3 +312,29 @@ last_firewall() { grep -o 'firewall.sh [^ ]* [a-z]*' "$FAKE_DOCKER_LOG" | tail -
   run sand_eval 'NAME=alpha; load_cfg; run_args'
   [[ "$output" == *"/run/sand:size=64k"* ]]
 }
+
+@test "export never writes logins unencrypted without being told, and works without a terminal" {
+  make_instance alpha
+  cd "$BATS_TEST_TMPDIR"
+  run "$REPO_ROOT/bin/sand" export -n alpha </dev/null
+  [ "$status" -eq 1 ]; [[ "$output" == *"unencrypted"*"--encrypt"* ]]; ! ls ./*.sand* 2>/dev/null
+  run "$REPO_ROOT/bin/sand" export -n alpha --with-vpn --unencrypted
+  [ "$status" -eq 2 ]
+  run "$REPO_ROOT/bin/sand" export -n alpha --no-home plain.sand </dev/null
+  [ "$status" -eq 0 ]; [ "$(head -c 8 plain.sand | tr -d '\0')" != Salted__ ]
+  run "$REPO_ROOT/bin/sand" export -n alpha --unencrypted open.sand </dev/null
+  [ "$status" -eq 0 ]; tar -tf open.sand | grep -q home.tar.gz
+  SAND_BUNDLE_PASSPHRASE=short run "$REPO_ROOT/bin/sand" export -n alpha box.sand </dev/null
+  [ "$status" -ne 0 ]
+  SAND_BUNDLE_PASSPHRASE=correct-horse run "$REPO_ROOT/bin/sand" export -n alpha box.sand </dev/null
+  [ "$status" -eq 0 ]; [ -f box.sand.enc ]; [ "$(head -c 8 box.sand.enc)" = Salted__ ]
+  # and back
+  echo wrong-horse >pass
+  run "$REPO_ROOT/bin/sand" import box.sand.enc -n copy --passphrase-file pass </dev/null
+  [ "$status" -ne 0 ]; [[ "$output" == *"wrong passphrase"* ]]; [ ! -e "$SAND_CONFIG_DIR/instances/copy.env" ]
+  echo correct-horse >pass
+  run "$REPO_ROOT/bin/sand" import box.sand.enc -n copy --passphrase-file pass </dev/null
+  [ "$status" -eq 0 ]; [ -f "$SAND_CONFIG_DIR/instances/copy.env" ]
+  run "$REPO_ROOT/bin/sand" import box.sand.enc -n other </dev/null
+  [ "$status" -ne 0 ]; [[ "$output" == *"passphrase"* ]]
+}
