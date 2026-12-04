@@ -107,11 +107,16 @@ cmd_import() { # file
   [ -f "$(cfg_file)" ] && die "A container named '$NAME' already exists here. Import under another name: sand import $file -n <new-name>"
   docker volume inspect "$(vname)" >/dev/null 2>&1 && die "Volume $(vname) already exists; pick another name with -n"
 
+  # The bundle's settings are read as data and written out again by save_cfg: never sourced
+  cfg_defaults
+  [ -f "$work/settings.env" ] || die "Not a sand bundle (no settings): $file"
+  parse_cfg "$work/settings.env" || die "The bundle's settings are not valid ($CFG_ERROR): nothing was imported"
+  IMAGE="" SECRET_STORE="" SECRET_KEYS=""   # never taken from a bundle
+  CONFIGURED=1
+
   info "Importing '$m_name' as '$NAME' ($m_inc)"
   IMPORTING=1
-  mkdir -p "$INST_DIR"
-  cp "$work/settings.env" "$(cfg_file)"
-  load_cfg
+  save_cfg
   if [[ " $m_inc " == *" image "* ]]; then
     info "Loading system snapshot"
     docker load -q -i "$work/image.tar.gz" >/dev/null

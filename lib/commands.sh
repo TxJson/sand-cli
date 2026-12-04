@@ -35,7 +35,12 @@ cmd_list() {
   # shellcheck disable=SC2059
   printf "$fmt" NAME IMAGE NET VPN STATUS AGENTS PORTS
   for n in $(instances); do
-    NAME="$n"; load_cfg
+    NAME="$n"; cfg_defaults
+    if ! parse_cfg "$(cfg_file)"; then
+      # shellcheck disable=SC2059
+      printf "$fmt" "$n" "(damaged settings: $CFG_ERROR)" "" "" "" "" ""
+      continue
+    fi
     # shellcheck disable=SC2059
     printf "$fmt" "$n" "$BASE_IMAGE" "$NET" "${VPN:-NONE}" "$(ctr_state "$(cname)")" "${AGENTS:--}" "$PORTS"
   done

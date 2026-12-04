@@ -96,25 +96,66 @@ allowlist_file() { if [ -f "$USER_ALLOWLIST" ]; then echo "$USER_ALLOWLIST"; els
 CFG_KEYS=(BASE_IMAGE FAMILY NET GPU SUDO AGENTS PORTS CPUS MEMORY VPN VPN_TYPE VPN_COUNTRIES WG_ADDRESSES
           SECRET_STORE SECRET_KEYS IMAGE SSH_ACCESS SSH_PORT)
 
-load_cfg() {
+cfg_defaults() {
   BASE_IMAGE="$DEFAULT_IMAGE" FAMILY=apt NET=nolan GPU=no SUDO=yes AGENTS="" PORTS="" CPUS=4 MEMORY=8g
   VPN="" VPN_TYPE=wireguard VPN_COUNTRIES="" WG_ADDRESSES="" SECRET_STORE="" SECRET_KEYS="" IMAGE="" SSH_ACCESS=no SSH_PORT=""
+}
+
+is_cfg_key() { local k; for k in "${CFG_KEYS[@]}"; do [ "$k" = "$1" ] && return 0; done; return 1; }
+
+# Settings files are data, never code: they are not sourced, because a settings file can come
+# from someone else (a bundle from `sand import`). Only KEY="value" lines with a known KEY are
+# accepted; values are unescaped the way save_cfg escapes them (\\ \" \$ \`).
+# Sets the keys it reads (callers set defaults first). On a bad file: CFG_ERROR, return 1.
+parse_cfg() { # file
+  local line key val out n=0 re='^([A-Z_]+)="(.*)"$'
+  CFG_ERROR=""
+  while IFS= read -r line || [ -n "$line" ]; do
+    n=$((n + 1))
+    [[ "$line" =~ ^[[:space:]]*(#.*)?$ ]] && continue
+    if ! [[ "$line" =~ $re ]]; then
+      CFG_ERROR="line $n is not KEY=\"value\""
+      return 1
+    fi
+    key="${BASH_REMATCH[1]}"
+    val="${BASH_REMATCH[2]}"
+    if ! is_cfg_key "$key"; then
+      CFG_ERROR="unknown setting '$key' on line $n"
+      return 1
+    fi
+    out=""
+    while [[ "$val" == *\\* ]]; do
+      out+="${val%%\\*}"
+      val="${val#*\\}"
+      out+="${val:0:1}"
+      val="${val:1}"
+    done
+    printf -v "$key" '%s' "$out$val"
+  done <"$1"
+}
+
+# Loads $NAME's settings (defaults when there is no file). A file that can't be read as
+# settings stops sand: it must never be acted on half-understood.
+load_cfg() {
+  cfg_defaults
   CONFIGURED=0
-  if [ -f "$(cfg_file)" ]; then
-    # shellcheck disable=SC1090
-    . "$(cfg_file)"; CONFIGURED=1
+  [ -f "$(cfg_file)" ] || return 0
+  if ! parse_cfg "$(cfg_file)"; then
+    die "The settings of '$NAME' ($(cfg_file)) are damaged: $CFG_ERROR. Fix the file, or remove it and run: sand setup -n $NAME"
   fi
+  CONFIGURED=1
 }
 
 save_cfg() {
   mkdir -p "$INST_DIR"; chmod 700 "$CONFIG_DIR" "$INST_DIR" 2>/dev/null || true
-  local k v
+  local k v f; f="$(cfg_file)"
   { echo "# sand container '$NAME'. Change with: sand setup -n $NAME"
     for k in "${CFG_KEYS[@]}"; do
       v="${!k}"; v="${v//\\/\\\\}"; v="${v//\"/\\\"}"; v="${v//\$/\\\$}"; v="${v//\`/\\\`}"
       printf '%s="%s"\n' "$k" "$v"
     done
-  } >"$(cfg_file)"
+  } >"$f.tmp"
+  mv "$f.tmp" "$f"   # whole file or nothing, even if sand is interrupted
 }
 
 require_cfg() {

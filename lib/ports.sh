@@ -27,8 +27,11 @@ ports_taken_elsewhere() { # host ports configured by other containers + listenin
   local n
   for n in $(instances); do
     [ "$n" = "$NAME" ] && continue
-    # shellcheck disable=SC1090
-    (unset PORTS SSH_PORT SSH_ACCESS; . "$INST_DIR/$n.env"; host_ports_of "${PORTS:-}"; [ "${SSH_ACCESS:-no}" = yes ] && echo "${SSH_PORT:-}"; true)
+    ( PORTS="" SSH_PORT="" SSH_ACCESS=no
+      parse_cfg "$INST_DIR/$n.env" || exit 0   # a damaged file is reported when that container is used
+      host_ports_of "$PORTS"
+      [ "$SSH_ACCESS" = yes ] && echo "$SSH_PORT"
+      true )
   done
   listening_ports
 }

@@ -115,11 +115,34 @@ setup() { common_setup; }
   [ "$status" -eq 0 ]
 }
 
-make_bundle() { # includes -> bundle path (home.tar.gz left out on purpose: the restore step fails)
+make_bundle() { # includes [settings.env content] -> bundle path (home.tar.gz left out on purpose: the restore step fails)
   local b="$BATS_TEST_TMPDIR/bundle"; mkdir -p "$b"
   printf 'version=2\nname=src\nimage=ubuntu:26.04\nincludes=%s\n' "$1" >"$b/manifest"
-  printf 'BASE_IMAGE="ubuntu:26.04"\nFAMILY="apt"\nNET="nolan"\nPORTS="3000"\n' >"$b/settings.env"
+  printf '%s\n' "${2:-$(printf 'BASE_IMAGE="ubuntu:26.04"\nFAMILY="apt"\nNET="nolan"\nPORTS="3000"')}" >"$b/settings.env"
   tar -C "$b" -cf "$BATS_TEST_TMPDIR/x.sand" .; echo "$BATS_TEST_TMPDIR/x.sand"
+}
+
+@test "importing a bundle never runs code from its settings" {
+  local pwned="$BATS_TEST_TMPDIR/PWNED"
+  run "$REPO_ROOT/bin/sand" import "$(make_bundle settings "touch $pwned")" -n copy
+  [ "$status" -ne 0 ]; [[ "$output" == *"not valid"* ]]; [ ! -e "$pwned" ]
+  [ ! -e "$SAND_CONFIG_DIR/instances/copy.env" ]
+  run "$REPO_ROOT/bin/sand" import "$(make_bundle settings "EVIL=\"x\"")" -n copy
+  [ "$status" -ne 0 ]; [[ "$output" == *"unknown setting 'EVIL'"* ]]
+  run "$REPO_ROOT/bin/sand" import "$(make_bundle settings 'AGENTS="$(touch '"$pwned"')"')" -n copy
+  [ ! -e "$pwned" ]
+}
+
+@test "settings files are read as data, never run" {
+  local pwned="$BATS_TEST_TMPDIR/PWNED"
+  make_instance alpha "touch $pwned"
+  run "$REPO_ROOT/bin/sand" up -n alpha
+  [ "$status" -ne 0 ]; [[ "$output" == *"damaged"* ]]; [ ! -e "$pwned" ]
+  run "$REPO_ROOT/bin/sand" list
+  [ "$status" -eq 0 ]; [[ "$output" == *"alpha"*"damaged"* ]]; [ ! -e "$pwned" ]
+  make_instance beta 'PORTS="$(touch '"$pwned"')"'
+  run sand_eval 'NAME=other; ports_taken_elsewhere'
+  [ ! -e "$pwned" ]
 }
 
 @test "a failed import removes what it created, so it can be retried" {
