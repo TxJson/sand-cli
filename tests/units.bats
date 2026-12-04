@@ -126,3 +126,26 @@ setup() { common_setup; }
   run sand_eval 'echo "$GLUETUN_IMAGE"'
   [[ "$output" == qmcgaw/gluetun:*@sha256:* ]]
 }
+
+# copy_profile against a fake container: a folder standing in for its /home/dev
+fake_ctr_docker='docker() {
+  case "$*" in
+    *"tar -C /home/dev -xf -"*) tar -C "$CTR" -xf - ;;
+    *) return 0 ;;
+  esac
+}
+ctr_file_sums() { (cd "$CTR" && find "$@" -type f -exec sha256sum {} +) | LC_ALL=C sort; }'
+
+@test "profiles are deleted only after every file arrived intact" {
+  export HOME="$BATS_TEST_TMPDIR/h" CTR="$BATS_TEST_TMPDIR/ctr"; mkdir -p "$HOME/.claude/sub" "$CTR"
+  echo token >"$HOME/.claude/sub/creds"; echo '{}' >"$HOME/.claude.json"
+  run sand_eval "$fake_ctr_docker"'; NAME=x; copy_profile .claude .claude.json'
+  [ "$status" -eq 0 ]; [ "$(cat "$CTR/.claude/sub/creds")" = token ]
+  # the container ends up with a truncated file: verification fails
+  run sand_eval "$fake_ctr_docker"'; ctr_file_sums() { : >"$CTR/.claude/sub/creds"; (cd "$CTR" && find "$@" -type f -exec sha256sum {} +) | LC_ALL=C sort; }; NAME=x; copy_profile .claude'
+  [ "$status" -ne 0 ]; [[ "$output" == *"1 file(s) differ"* ]]
+  # a file on this machine can't be read: the copy fails
+  [ "$(id -u)" = 0 ] || { chmod 000 "$HOME/.claude/sub/creds"
+    run sand_eval "$fake_ctr_docker"'; NAME=x; copy_profile .claude'
+    [ "$status" -ne 0 ]; [[ "$output" == *"failed"* ]]; }
+}
