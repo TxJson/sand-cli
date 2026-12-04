@@ -18,15 +18,25 @@ Installs into `~/.local/share/sand-cli` and links `~/.local/bin/sand`. The insta
 
 ```sh
 sudo rpm --import https://github.com/@REPO@/releases/download/@TAG@/sand-release.asc
-sudo dnf install https://github.com/@REPO@/releases/download/@TAG@/sand-cli-@VERSION@-1.noarch.rpm
+curl -fsSLO https://github.com/@REPO@/releases/download/@TAG@/sand-cli-@VERSION@-1.noarch.rpm
+rpm -K sand-cli-@VERSION@-1.noarch.rpm        # must say "digests signatures OK"
+sudo dnf install ./sand-cli-@VERSION@-1.noarch.rpm
 ```
+
+`dnf` doesn't always check the signature of a package file given by hand, so `rpm -K` does it first.
 
 ### Ubuntu / Debian (deb)
 
 ```sh
-curl -fsSLO https://github.com/@REPO@/releases/download/@TAG@/sand-cli_@VERSION@_all.deb
+for f in sand-cli_@VERSION@_all.deb SHA256SUMS SHA256SUMS.asc sand-release.asc; do
+  curl -fsSLO https://github.com/@REPO@/releases/download/@TAG@/$f
+done
+gpg --import sand-release.asc && gpg --verify SHA256SUMS.asc SHA256SUMS   # key @FPR@
+sha256sum --check --ignore-missing SHA256SUMS
 sudo apt install ./sand-cli_@VERSION@_all.deb
 ```
+
+`apt` doesn't check the signature of a package file given by hand, so check `SHA256SUMS` first as shown.
 
 ### Arch Linux
 

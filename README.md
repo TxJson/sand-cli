@@ -17,7 +17,9 @@ the command is `sand`.
 
 sand CLI needs **Docker**: Docker Engine on Linux, Docker Desktop or OrbStack on macOS, Docker Desktop
 with WSL integration on Windows. The Linux packages install Docker for you as a dependency.
-Every release is GPG-signed, and the installers check the signature before installing anything.
+Every release is GPG-signed. The one-line installers (Linux, Windows), Homebrew's checksum and `sand self-update`
+check each download before installing anything. For the rpm and deb packages, run the check shown below yourself:
+`dnf` and `apt` don't check a package file you give them by hand.
 
 **Linux, any distro (installs for your user, no root):**
 ```sh
@@ -27,11 +29,18 @@ curl -fsSL https://github.com/TxJson/sand-cli/releases/latest/download/install.s
 **Fedora / RHEL / Rocky / Alma:**
 ```sh
 sudo rpm --import https://github.com/TxJson/sand-cli/releases/latest/download/sand-release.asc
-sudo dnf install https://github.com/TxJson/sand-cli/releases/latest/download/sand-cli-<version>-1.noarch.rpm
+curl -fsSLO https://github.com/TxJson/sand-cli/releases/latest/download/sand-cli-<version>-1.noarch.rpm
+rpm -K sand-cli-<version>-1.noarch.rpm        # must say "digests signatures OK"
+sudo dnf install ./sand-cli-<version>-1.noarch.rpm
 ```
 
-**Ubuntu / Debian:** download `sand-cli_<version>_all.deb` from the
-[latest release](https://github.com/TxJson/sand-cli/releases/latest), then `sudo apt install ./sand-cli_<version>_all.deb`.
+**Ubuntu / Debian:** download `sand-cli_<version>_all.deb`, `SHA256SUMS`, `SHA256SUMS.asc` and `sand-release.asc` from the
+[latest release](https://github.com/TxJson/sand-cli/releases/latest), check them, then install:
+```sh
+gpg --import sand-release.asc && gpg --verify SHA256SUMS.asc SHA256SUMS
+sha256sum --check --ignore-missing SHA256SUMS
+sudo apt install ./sand-cli_<version>_all.deb
+```
 
 **Arch Linux:** download `sand-cli-<version>-1-any.pkg.tar.zst` (and its `.sig`) from the latest release,
 trust the release key once (`sudo pacman-key --add sand-release.asc && sudo pacman-key --lsign-key <fingerprint>`),
