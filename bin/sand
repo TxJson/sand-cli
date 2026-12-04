@@ -23,6 +23,7 @@ unset _m
 TMP_DIRS=()
 cleanup() {
   _ui_cursor_on
+  [ -n "${RESTART_ON_EXIT:-}" ] || restore_firewall
   if [ -n "${IMPORTING:-}" ]; then IMPORTING=""; import_rollback; fi
   [ ${#TMP_DIRS[@]} -eq 0 ] || rm -rf "${TMP_DIRS[@]}"
   if [ -n "${RESTART_ON_EXIT:-}" ]; then   # an export failed half-way: bring the container back safely

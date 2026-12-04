@@ -78,15 +78,30 @@ firewall() { # mode
 
 dexec() { docker exec -u dev -w /home/dev "$(cname)" "$@"; }
 
+# Set while a strict container runs with the looser 'nolan' rules (for installs). If sand stops
+# before finish_up, the exit trap puts the strict rules back, or stops the container.
+FIREWALL_RELAXED=""
+relax_firewall() { FIREWALL_RELAXED=1; firewall nolan; }
+
+restore_firewall() { # exit trap: never leave a strict container on the relaxed rules
+  [ -n "$FIREWALL_RELAXED" ] || return 0
+  FIREWALL_RELAXED=""
+  warn "sand stopped while the firewall of '$NAME' was relaxed for installs: restoring strict"
+  if ! ( firewall strict ) >/dev/null 2>&1; then
+    docker stop -t 3 "$(cname)" >/dev/null 2>&1 || true
+    warn "Could not restore the strict firewall, so $(cname) was stopped. Start it again with: sand up -n $NAME"
+  fi
+}
+
 # Start the container with the right firewall; installs use 'nolan' temporarily when strict.
 bring_up() {
   ensure_image
   create_or_start
-  firewall "$([ "$NET" = strict ] && echo nolan || echo "$NET")"
+  if [ "$NET" = strict ]; then relax_firewall; else firewall "$NET"; fi
   dexec sand-init >/dev/null 2>&1 || dexec sand-init
 }
 finish_up() {
-  firewall "$NET"; ok "Firewall: $NET"
+  firewall "$NET"; FIREWALL_RELAXED=""; ok "Firewall: $NET"
   if ssh_access_on; then ssh_client_setup; fi
   return 0
 }

@@ -70,7 +70,10 @@ cmd_firewall() { resolve_name; require_cfg; running || die "Container is not run
 
 cmd_update() {
   resolve_name; ensure_running
-  [ "$NET" = strict ] && firewall nolan
+  if [ "$NET" = strict ]; then
+    warn "The strict firewall is relaxed to 'nolan' while agents and tools update (anything running inside can use it too)"
+    relax_firewall
+  fi
   dexec bash -lc 'sand-agent update; mise upgrade'
   finish_up
 }

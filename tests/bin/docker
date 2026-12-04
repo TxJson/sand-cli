@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
 # Fake docker for unit tests: logs every call, and behaves as if nothing exists yet.
 echo "docker $*" >>"${FAKE_DOCKER_LOG:-/dev/null}"
+# FAKE_DOCKER_FAIL: a glob; a call whose arguments match it fails
+# shellcheck disable=SC2053
+[ -n "${FAKE_DOCKER_FAIL:-}" ] && [[ "$*" == $FAKE_DOCKER_FAIL ]] && { echo "fake failure" >&2; exit 1; }
 case "$1 ${2:-}" in
   "info --format") echo "${FAKE_NCPU:-}" ;;
   "info "*|"info") echo '{}' ;;

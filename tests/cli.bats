@@ -207,3 +207,28 @@ make_bundle() { # includes [settings.env content] -> bundle path (home.tar.gz le
   [ ! -e "$BATS_TEST_TMPDIR/PWNED" ]
   grep -q 'sh -c mkdir -p /run/sand && printf "%s\\n" "$1" >/run/sand/net sh nolan' "$FAKE_DOCKER_LOG"
 }
+
+last_firewall() { grep -o 'firewall.sh [^ ]* [a-z]*' "$FAKE_DOCKER_LOG" | tail -1 | awk '{print $NF}'; }
+
+@test "a failed update puts the strict firewall back" {
+  make_instance alpha 'NET="strict"'
+  FAKE_DOCKER_FAIL='*sand-agent update*' run "$REPO_ROOT/bin/sand" update -n alpha
+  [ "$status" -ne 0 ]; [[ "$output" == *"restoring strict"* ]]
+  [ "$(last_firewall)" = strict ]
+}
+
+@test "a strict firewall that can't be restored stops the container" {
+  make_instance alpha 'NET="strict"'
+  FAKE_DOCKER_FAIL='*sand-init*' run "$REPO_ROOT/bin/sand" up -n alpha
+  [ "$status" -ne 0 ]; [ "$(last_firewall)" = strict ]
+  : >"$FAKE_DOCKER_LOG"
+  FAKE_DOCKER_FAIL='*firewall.sh*strict*' run sand_eval 'NAME=alpha; load_cfg; FIREWALL_RELAXED=1; restore_firewall'
+  grep -q "stop -t 3 sand-alpha" "$FAKE_DOCKER_LOG"
+}
+
+@test "a working update ends on the strict firewall" {
+  make_instance alpha 'NET="strict"'
+  run "$REPO_ROOT/bin/sand" update -n alpha
+  [ "$status" -eq 0 ]; [ "$(last_firewall)" = strict ]
+  [[ "$output" != *"restoring"* ]]
+}
