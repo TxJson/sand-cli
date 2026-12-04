@@ -383,3 +383,14 @@ print("ok")' "$output"
   SAND_DEBUG=1 run "$REPO_ROOT/bin/sand" version
   [ "$status" -eq 0 ]; [[ "$output" == *"+ cli.sh:"* ]]
 }
+
+@test "an unexpected failure says which step failed and where" {
+  make_instance alpha
+  FAKE_DOCKER_FAIL='network create*' run "$REPO_ROOT/bin/sand" up -n alpha
+  [ "$status" -ne 0 ]
+  [[ "$output" == *'sand up stopped: "docker network create'*'at lib/container.sh:'* ]]
+  [[ "$output" == *"SAND_DEBUG=1"* ]]
+  [ "$(grep -c 'stopped:' <<<"$output")" = 1 ]
+  FAKE_DOCKER_FAIL='*sand-agent update*' run "$REPO_ROOT/bin/sand" update -n alpha
+  [[ "$output" == *"Updating agents and tools failed"* ]]
+}

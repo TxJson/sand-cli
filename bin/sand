@@ -49,8 +49,21 @@ main() {
   "cmd_${CMD//-/_}" "$@"
 }
 
+# A command that fails where sand didn't expect it ends sand (set -e). Say which one and where,
+# once, from sand itself (not from inside a $(...)), instead of stopping without a word.
+ERR_REPORTED=""
+on_error() { # status command file line
+  [ "$BASHPID" = "$$" ] && [ -z "$ERR_REPORTED" ] || return 0
+  ERR_REPORTED=1
+  printf '%s✗%s sand %s stopped: "%s" failed (status %s) at %s:%s\n' \
+    "$C_ERR" "$C_OFF" "${CMD:-}" "$2" "$1" "${3#"$ROOT"/}" "$4" >&2
+  echo "   Run it again with SAND_DEBUG=1 to see every step." >&2
+}
+
 # Tests source this file to reach the functions without running a command.
 if [ "${BASH_SOURCE[0]}" = "$0" ]; then
+  set -E
+  trap 'on_error "$?" "$BASH_COMMAND" "${BASH_SOURCE[0]}" "$LINENO"' ERR
   trap cleanup EXIT
   main "$@"
 fi

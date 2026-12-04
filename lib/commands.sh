@@ -121,7 +121,8 @@ cmd_update() {
     warn "The strict firewall is relaxed to 'nolan' while agents and tools update (anything running inside can use it too)"
     relax_firewall
   fi
-  dexec bash -lc 'sand-agent update; mise upgrade'
+  dexec bash -lc 'sand-agent update && mise upgrade' \
+    || die "Updating agents and tools failed (see above). Try again, or look inside with: sand shell -n $NAME, then sand-agent update"
   finish_up
 }
 
