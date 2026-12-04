@@ -23,6 +23,24 @@ declare -A NET_DESC=(
   [open]="unrestricted network access"
 )
 
+# ───────────────────────────── shared state ─────────────────────────────
+# Variables that functions use to hand results to each other, in one list. The settings of the
+# selected container (BASE_IMAGE, NET, AGENTS, ... see CFG_KEYS) are globals too, set by load_cfg.
+#   NAME                the selected container (-n, or the only one)      cli.sh, resolve_name
+#   CMD, CMD_ARGS       the command being run and its arguments            cli.sh parse_command_line
+#   YES                 "--yes" when -y/--yes was given                    commands.sh yes_flag
+#   CONFIGURED          1 when NAME has a settings file                    load_cfg
+#   CFG_ERROR           why parse_cfg/cfg_invalid rejected a file          parse_cfg, cfg_invalid
+#   CTR_STATE           running | exited | ... | absent                    ctr_state
+#   LOCK_FD             fd of the per-container lock while held            lock_instance
+#   FIREWALL_RELAXED    1 while strict is relaxed to nolan (sand update)   container.sh
+#   RESTART_ON_EXIT     1 while export has stopped a running container     bundle.sh
+#   VPN_SECRETS_CHANGED 1 when setup took new VPN credentials              vpn.sh
+#   SETUP_INTERACTIVE   1 when setup asks questions                        setup.sh (also SETUP_*)
+#   UI_INDEX, UI_VALUE, UI_CHECKED   the answer to the last ui_* prompt    ui.sh
+#   TMP_DIRS, ERR_REPORTED           cleanup and error reporting           bin/sand
+NAME="" YES="" CONFIGURED=0 CFG_ERROR="" CTR_STATE="" SETUP_INTERACTIVE=0
+
 # ───────────────────────────── output ─────────────────────────────
 # Progress and status (info, ok, warn, die) go to stderr, so stdout carries only a command's
 # data (sand list, sand ports, sand version...) and can be piped. Colour only on a terminal,
