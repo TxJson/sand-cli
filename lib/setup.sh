@@ -39,6 +39,7 @@ cmd_setup() {
     else NAME="${list[$((UI_INDEX - 1))]}"; fi
   fi
   NAME="${NAME:-main}"; valid_name "$NAME" || die "Invalid name '$NAME'"
+  lock_instance
   load_cfg
   [ -z "$PORTS" ] && PORTS="$(suggest_ports)"
   # Interactive: preselect what is actually installed (agents may have been changed with `ai`)

@@ -149,3 +149,41 @@ ctr_file_sums() { (cd "$CTR" && find "$@" -type f -exec sha256sum {} +) | LC_ALL
     run sand_eval "$fake_ctr_docker"'; NAME=x; copy_profile .claude'
     [ "$status" -ne 0 ]; [[ "$output" == *"failed"* ]]; }
 }
+
+@test "a second sand command on the same container waits for the first" {
+  command -v flock >/dev/null || skip "no flock here"
+  make_instance alpha
+  mkdir -p "$SAND_CONFIG_DIR/locks"
+  ( exec 9>"$SAND_CONFIG_DIR/locks/alpha.lock"; flock 9; sleep 2 ) &
+  sleep 0.5
+  start=$(date +%s)
+  run "$REPO_ROOT/bin/sand" down -n alpha
+  [ "$status" -eq 0 ]; [[ "$output" == *"Waiting for another sand command"* ]]
+  [ $(( $(date +%s) - start )) -ge 1 ]
+  wait
+  # a shell session doesn't keep the lock
+  FAKE_DOCKER_RUNNING=1 run sand_eval 'NAME=alpha; ensure_running; [ -z "$LOCK_FD" ]'
+  [ "$status" -eq 0 ]
+}
+
+@test "a read-only ssh config is left alone, with the block to add by hand" {
+  [ "$(id -u)" != 0 ] || skip "root can write any file"
+  export HOME="$BATS_TEST_TMPDIR/h"; mkdir -p "$HOME/.ssh"; printf 'Host other\n' >"$HOME/.ssh/config"; chmod 444 "$HOME/.ssh/config"
+  run sand_eval 'NAME=box SSH_PORT=2299; docker() { echo "ssh-ed25519 AAAA"; }; ssh_client_setup'
+  [ "$status" -eq 0 ]; [[ "$output" == *"can't be changed"*"Host sand-box"* ]]
+  [ "$(cat "$HOME/.ssh/config")" = "Host other" ]; [ ! -e "$HOME/.ssh/config.sand-tmp" ]
+}
+
+@test "editor launchers with spaces in their path, and flatpak ones, start" {
+  mkdir -p "$BATS_TEST_TMPDIR/my editor"
+  printf '#!/bin/sh\necho "ran: $*"\n' >"$BATS_TEST_TMPDIR/my editor/code"; chmod +x "$BATS_TEST_TMPDIR/my editor/code"
+  run sand_eval "editor_bin() { echo '$BATS_TEST_TMPDIR/my editor/code'; }; editor_run code --version"
+  [ "$output" = "ran: --version" ]
+  run sand_eval 'flatpak() { echo "flatpak: $*"; }; editor_bin() { echo "flatpak run com.visualstudio.code"; }; editor_run code a b'
+  [ "$output" = "flatpak: run com.visualstudio.code a b" ]
+}
+
+@test "a package self-update without gpg stops before installing anything" {
+  run sand_eval 'command() { [ "$2" = gpg ] && return 1; builtin command "$@"; }; curl() { : >"${@: -1}"; }; update_package rpm v9.9.9'
+  [ "$status" -ne 0 ]; [[ "$output" == *"gpg is needed"* ]]
+}

@@ -72,7 +72,7 @@ cmd_export() { # [file] [options]
     shift
   done
   [ "$inc_vpn" = 0 ] || [ "$encrypt" != 0 ] || usage_error "VPN credentials are always encrypted: drop --unencrypted or --with-vpn"
-  resolve_name; require_cfg
+  resolve_name; lock_instance; require_cfg
   [ "$inc_vpn" = 0 ] || use_vpn || die "'$NAME' has no VPN credentials to export"
   if [ $asked = 0 ] && is_tty; then
     local labels=("Home: files, logins, installed agents & tools" "System snapshot: packages installed with sudo (exact replica, larger)")
@@ -196,6 +196,7 @@ cmd_import() { # file [--passphrase-file F]
   local m_name m_inc
   m_name="$(sed -n 's/^name=//p' "$work/manifest")"; m_inc="$(sed -n 's/^includes=//p' "$work/manifest")"
   NAME="${NAME:-$m_name}"; valid_name "$NAME" || die "Invalid name '$NAME'"
+  lock_instance
   [ -f "$(cfg_file)" ] && die "A container named '$NAME' already exists here. Import under another name: sand import $file -n <new-name>"
   docker volume inspect "$(vname)" >/dev/null 2>&1 && die "Volume $(vname) already exists; pick another name with -n"
 

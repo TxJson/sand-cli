@@ -3,9 +3,9 @@
 
 tty_flags() { if is_tty; then echo -it; else echo -i; fi; }
 
-cmd_up()   { resolve_name; require_cfg; bring_up; finish_up; cmd_ports; }
+cmd_up()   { resolve_name; lock_instance; require_cfg; bring_up; finish_up; cmd_ports; }
 cmd_down() {
-  resolve_name; require_cfg
+  resolve_name; lock_instance; require_cfg
   local was=0
   if running; then docker stop -t 3 "$(cname)" >/dev/null; was=1; fi
   if gw_running; then docker stop -t 3 "$(gname)" >/dev/null 2>&1 || true; was=1; fi
@@ -69,10 +69,10 @@ cmd_cp_out() {
   docker cp "$(cname):$src" "$dest"; ok "Copied $src → $dest"
 }
 
-cmd_firewall() { resolve_name; require_cfg; running || die "Container is not running"; finish_up; }
+cmd_firewall() { resolve_name; lock_instance; require_cfg; running || die "Container is not running"; finish_up; }
 
 cmd_update() {
-  resolve_name; ensure_running
+  resolve_name; lock_instance; ensure_running
   if [ "$NET" = strict ]; then
     warn "The strict firewall is relaxed to 'nolan' while agents and tools update (anything running inside can use it too)"
     relax_firewall
@@ -92,7 +92,7 @@ cmd_rebuild() { # [--image IMAGE]: fresh image + recreate container, home volume
     esac
     shift
   done
-  resolve_name; require_cfg
+  resolve_name; lock_instance; require_cfg
   if [ -n "$image" ]; then
     BASE_IMAGE="$image"; resolve_family || die "Pick another image"; IMAGE=""; save_cfg
   fi
@@ -116,7 +116,7 @@ yes_flag() { # args -> sets YES=--yes when -y/--yes is given; anything else is a
 
 cmd_wipe() {
   local y; yes_flag "$@"; y="$YES"
-  resolve_name; require_cfg
+  resolve_name; lock_instance; require_cfg
   confirm_name wipe "This DELETES everything inside '$NAME' (home, files, logins) and rebuilds it from scratch." "$y"
   remove_instance_resources; ok "Wiped container, home volume and network"
   IMAGE=""; save_cfg
@@ -131,7 +131,7 @@ cmd_wipe() {
 
 cmd_destroy() {
   local y; yes_flag "$@"; y="$YES"
-  resolve_name; require_cfg
+  resolve_name; lock_instance; require_cfg
   confirm_name destroy "This permanently DELETES '$NAME': container, home volume, its settings and stored VPN credentials." "$y"
   remove_instance_resources; ssh_client_remove; secrets_delete; rm -f "$(cfg_file)"
   rmdir "$(runtime_dir)" 2>/dev/null || true

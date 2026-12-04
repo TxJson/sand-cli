@@ -76,10 +76,25 @@ Host $(ssh_alias)
 BLOCK
 }
 
+ssh_config_writable() { # file -> 0 if sand may change it (read-only configs: home-manager, Nix, ...)
+  if [ -e "$1" ]; then [ -w "$1" ] && [ -w "$(dirname "$1")" ]; else [ -w "$(dirname "$1")" ]; fi
+}
+
+replace_file() { # file <new content on stdin>: keeps the file itself (it may be a link), no temp file left behind
+  local f="$1" tmp="$1.sand-tmp"
+  if cat >"$tmp" && cat "$tmp" >"$f"; then rm -f "$tmp"; else rm -f "$tmp"; return 1; fi
+}
+
 strip_ssh_block() { # file: remove this instance's managed block
   local f="$1"; [ -f "$f" ] || return 0
+  grep -qF "# >>> sand:$NAME " "$f" || return 0
+  if ! ssh_config_writable "$f"; then
+    warn "$f can't be changed by sand: remove the 'sand:$NAME' block from it yourself"
+    return 0
+  fi
   awk -v s="# >>> sand:$NAME " -v e="# <<< sand:$NAME <<<" \
-    'index($0,s)==1{skip=1; next} skip&&index($0,e)==1{skip=0; eat=1; next} skip{next} eat&&$0==""{eat=0; next} {eat=0; print}' "$f" >"$f.sand-tmp" && cat "$f.sand-tmp" >"$f" && rm -f "$f.sand-tmp"
+    'index($0,s)==1{skip=1; next} skip&&index($0,e)==1{skip=0; eat=1; next} skip{next} eat&&$0==""{eat=0; next} {eat=0; print}' "$f" \
+    | replace_file "$f" || warn "Could not update $f"
 }
 
 ssh_client_setup() { # key, pinned host key and config entry in every client ssh dir
@@ -94,9 +109,15 @@ ssh_client_setup() { # key, pinned host key and config entry in every client ssh
     if [ "$dir" != "$first" ]; then cp "$key" "$key.pub" "$dir/sand/"; fi
     echo "$(ssh_alias) $hostkey" >"$dir/sand/${NAME}_known_hosts"
     # Managed block goes first so a later 'Host *' can't override it. One-time backup of the original.
-    cfg="$dir/config"; touch "$cfg"; [ -f "$cfg.sand-backup" ] || cp "$cfg" "$cfg.sand-backup"
+    cfg="$dir/config"
+    if ! ssh_config_writable "$cfg"; then
+      warn "$cfg can't be changed by sand (read-only). Add this at its top yourself:"
+      ssh_block | sed 's/^/    /' >&2
+      continue
+    fi
+    touch "$cfg"; [ -f "$cfg.sand-backup" ] || cp "$cfg" "$cfg.sand-backup"
     strip_ssh_block "$cfg"
-    { ssh_block; echo; cat "$cfg"; } >"$cfg.sand-tmp" && cat "$cfg.sand-tmp" >"$cfg" && rm -f "$cfg.sand-tmp"
+    { ssh_block; echo; cat "$cfg"; } | replace_file "$cfg" || die "Could not write $cfg"
   done
   ok "SSH access: host '$(ssh_alias)' ready (ssh config: ${dirs[*]/%//config})"
 }
@@ -114,9 +135,10 @@ editor_run() { # id args... run an editor's CLI (never via the WSL remote extens
   bin="$(editor_bin "$id")" || die "$(editor_field "$id" 2>/dev/null; true) not found on this computer"
   if [[ "$bin" == /mnt/* ]]; then
     (cd /mnt/c && VSCODE_WSL_EXTENSION_ID=sand.none "$bin" "$@")
+  elif [[ "$bin" == "flatpak run "* ]]; then
+    flatpak run "${bin#flatpak run }" "$@"
   else
-    # shellcheck disable=SC2086
-    $bin "$@"
+    "$bin" "$@"
   fi
 }
 

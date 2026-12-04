@@ -7,7 +7,7 @@ install_method() { # git | tarball | main | local | rpm | deb | arch | brew | wi
   echo "${m:-unknown}"
 }
 
-image_fingerprint() { (cd "$ROOT/image" && find . -type f | LC_ALL=C sort | xargs cat 2>/dev/null) | sha256; }
+image_fingerprint() { (cd "$ROOT/image" && find . -type f -print0 | LC_ALL=C sort -z | xargs -0 cat 2>/dev/null) | sha256; }
 
 latest_release_tag() { # -> vX.Y.Z (stops when GitHub can't be reached or there is no release)
   local url
@@ -65,6 +65,7 @@ update_package() { # rpm|deb|arch tag: download the release package, verify, ins
     curl -fsSL "$url" -o "$tmp/$(basename "$url")" || die "Download failed: $url"
   done
   # verify with the release key that came with this installation
+  command -v gpg >/dev/null || die "gpg is needed to verify the update: install gnupg, then try again. Nothing was installed."
   local gnupg; gnupg="$(mktemp -d)"; TMP_DIRS+=("$gnupg"); chmod 700 "$gnupg"
   [ -f "$ROOT/keys/sand-release.asc" ] || die "No release key in $ROOT/keys; reinstall from the release page"
   GNUPGHOME="$gnupg" gpg --batch --quiet --import "$ROOT/keys/sand-release.asc" 2>/dev/null

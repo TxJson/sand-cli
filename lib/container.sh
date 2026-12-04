@@ -113,11 +113,14 @@ firewall_applied() { # the rules live in the network namespace and the marker in
 
 ensure_running() {
   require_cfg
-  if ! running; then bring_up; finish_up; return; fi
-  if ! firewall_applied; then   # started outside sand (Docker Desktop, docker start, a reboot policy)
+  local had_lock="$LOCK_FD"
+  lock_instance   # another sand may be starting it right now
+  if ! running; then bring_up; finish_up
+  elif ! firewall_applied; then   # started outside sand (Docker Desktop, docker start, a reboot policy)
     warn "'$NAME' was started without its firewall: applying it now"
     finish_up
   fi
+  [ -n "$had_lock" ] || unlock_instance   # a shell or editor session doesn't hold it
 }
 
 remove_instance_resources() {

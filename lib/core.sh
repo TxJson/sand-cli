@@ -205,6 +205,21 @@ save_cfg() {
   mv "$f.tmp" "$f"   # whole file or nothing, even if sand is interrupted
 }
 
+# One sand command at a time changes a container: a second one waits. (Without flock, e.g. on
+# macOS, there is no lock.) Released by unlock_instance, or when sand exits.
+LOCK_FD=""
+lock_instance() {
+  [ -z "$LOCK_FD" ] || return 0
+  command -v flock >/dev/null || return 0
+  mkdir -p "$CONFIG_DIR/locks"
+  exec {LOCK_FD}>"$CONFIG_DIR/locks/$NAME.lock"
+  if ! flock -n "$LOCK_FD"; then
+    info "Waiting for another sand command working on '$NAME'…"
+    flock "$LOCK_FD"
+  fi
+}
+unlock_instance() { [ -z "$LOCK_FD" ] || { exec {LOCK_FD}>&-; LOCK_FD=""; }; }
+
 require_cfg() {
   load_cfg
   [ "$CONFIGURED" = 1 ] || die "No container named '$NAME'. Create it with: sand setup -n $NAME"
