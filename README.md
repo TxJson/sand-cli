@@ -59,7 +59,9 @@ brew install sand-cli
    ```powershell
    irm https://github.com/TxJson/sand-cli/releases/latest/download/install.ps1 | iex
    ```
-4. Open a new terminal. `sand` works from PowerShell, cmd and inside WSL.
+4. Open a new terminal. `sand` works from PowerShell, cmd and inside WSL. `sand self-update` from any of
+   them updates the copy inside WSL. From cmd, put arguments containing `& | ^ % < >` in double quotes
+   (cmd itself reads those characters), or run sand inside WSL.
 
 Each release page has the exact commands for that version, and how to verify downloads by hand.
 
