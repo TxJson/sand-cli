@@ -57,7 +57,7 @@ cmd_setup() {
   fi
 
   if [ $interactive = 1 ]; then
-    printf '\n\e[1mConfiguring container \e[36m%s\e[0m%s\n' "$NAME" "$([ "$CONFIGURED" = 1 ] && echo ' (existing: current values preselected)')"
+    printf '\n%sConfiguring container %s%s%s\n' "$(_ui_c 1)" "$NAME" "$(_ui_c 0)" "$([ "$CONFIGURED" = 1 ] && echo ' (existing: current values preselected)')" >/dev/tty
 
     local old_image="$BASE_IMAGE"
     [ -n "$image_arg" ] || pick_base_image
@@ -160,7 +160,7 @@ cmd_setup() {
 
   if [ $interactive = 1 ]; then
     echo
-    printf '\e[1mSummary for %s\e[0m\n' "$NAME"
+    printf '%sSummary for %s%s\n' "$(_ui_c 1)" "$NAME" "$(_ui_c 0)"
     printf '  image: %s (%s family)\n' "$BASE_IMAGE" "$FAMILY"
     printf '  VPN: %s\n' "$(use_vpn && echo "$VPN ($VPN_TYPE${VPN_COUNTRIES:+, exit: $VPN_COUNTRIES}) · credentials: $(secret_store_label "$SECRET_STORE") · DNS: Quad9 over TLS in the tunnel" || echo "NONE (direct) · DNS: Quad9")"
     printf '  network: %s   GPU: %s   sudo: %s   cpus: %s   memory: %s\n' "$NET" "$GPU" "$SUDO" "${CPUS:-∞}" "${MEMORY:-∞}"
@@ -168,7 +168,7 @@ cmd_setup() {
     printf '  SSH access: %s\n' "$(ssh_access_on && echo "yes (ssh on localhost:$SSH_PORT, host $(ssh_alias))" || echo no)"
     [ -n "$project" ] && printf '  copy project: %s → ~/work/\n' "$project"
     [ ${#mig[@]} -gt 0 ] && printf '  import profiles: %s\n' "$(for i in "${mig[@]}"; do printf '%s ' "${pnames[i]}"; done)"
-    [ ${#del[@]} -gt 0 ] && printf '  \e[33mthen delete locally: %s\e[0m\n' "$(for i in "${del[@]}"; do printf '%s ' "${pnames[i]}"; done)"
+    [ ${#del[@]} -gt 0 ] && printf '  %sthen delete locally: %s%s\n' "$(_ui_c 33)" "$(for i in "${del[@]}"; do printf '%s ' "${pnames[i]}"; done)" "$(_ui_c 0)"
     echo
     ui_confirm "Apply?" y || die "Aborted: nothing changed"
   fi

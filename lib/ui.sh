@@ -4,7 +4,7 @@
 #   ui_input   "Prompt" default                    -> sets UI_VALUE
 #   ui_confirm "Question" [y|n]                    -> exit status
 
-_ui_c() { printf '\e[%sm' "$1"; }
+_ui_c() { [ -n "${NO_COLOR:-}" ] || printf '\e[%sm' "$1"; }   # colour on the terminal, unless NO_COLOR
 # Restore the cursor and echo only if a widget changed them: touching the terminal otherwise
 # can stop a process that isn't in the foreground (SIGTTOU), e.g. `sand version` under brew test
 UI_TTY_TOUCHED=0

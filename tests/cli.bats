@@ -338,3 +338,18 @@ last_firewall() { grep -o 'firewall.sh [^ ]* [a-z]*' "$FAKE_DOCKER_LOG" | tail -
   run "$REPO_ROOT/bin/sand" import box.sand.enc -n other </dev/null
   [ "$status" -ne 0 ]; [[ "$output" == *"passphrase"* ]]
 }
+
+@test "no colour codes unless on a terminal, and data alone on stdout" {
+  unset NO_COLOR
+  make_instance alpha 'PORTS="3000 3100:4000"'
+  run "$REPO_ROOT/bin/sand" frobnicate
+  [[ "$output" != *$'\e['* ]]
+  run "$REPO_ROOT/bin/sand" down -n alpha
+  [[ "$output" != *$'\e['* ]]; [[ "$output" == *"was not running"* ]]
+  out="$("$REPO_ROOT/bin/sand" ports -n alpha 2>/dev/null)"
+  [ "$out" = "$(printf '  http://localhost:3000\n  http://localhost:3100  → container :4000')" ]
+  out="$("$REPO_ROOT/bin/sand" down -n alpha 2>/dev/null)"
+  [ -z "$out" ]
+  run "$REPO_ROOT/bin/sand" help
+  [[ "$output" != *$'\e['* ]]
+}

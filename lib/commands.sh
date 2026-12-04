@@ -23,7 +23,7 @@ cmd_exec()  {
 cmd_ports() {
   resolve_name; require_cfg
   local t h c
-  echo "Published ports for '$NAME' (localhost only; servers must listen on 0.0.0.0 inside):"
+  echo "Published ports for '$NAME' (localhost only; servers must listen on 0.0.0.0 inside):" >&2
   for t in $PORTS; do
     h="$(host_part "$t")"; c="$(ctr_part "$t")"
     if [ "$h" = "$c" ]; then echo "  http://localhost:$h"; else echo "  http://localhost:$h  → container :$c"; fi
@@ -103,7 +103,7 @@ cmd_rebuild() { # [--image IMAGE]: fresh image + recreate container, home volume
 confirm_name() { # verb message [--yes]
   [ "${3:-}" = --yes ] && return 0
   is_tty || die "Refusing to $1 without a terminal to confirm (pass --yes to skip the question)"
-  local ans; IFS= read -r -p "$(printf '\e[1;31m%s\e[0m Type the container name (%s) to confirm: ' "$2" "$NAME")" ans
+  local ans; IFS= read -r -p "$(printf '%s%s%s Type the container name (%s) to confirm: ' "$C_ERR" "$2" "$C_OFF" "$NAME")" ans
   [ "$ans" = "$NAME" ] || die "Aborted"
 }
 yes_flag() { # args -> sets YES=--yes when -y/--yes is given; anything else is a usage error

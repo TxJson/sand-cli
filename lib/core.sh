@@ -24,11 +24,15 @@ declare -A NET_DESC=(
 )
 
 # ───────────────────────────── output ─────────────────────────────
+# Progress and status (info, ok, warn, die) go to stderr, so stdout carries only a command's
+# data (sand list, sand ports, sand version...) and can be piped. Colour only on a terminal,
+# and never with NO_COLOR set (https://no-color.org).
 colour_ok() { [ -z "${NO_COLOR:-}" ] && [ -t "$1" ]; }   # fd -> 0 when it is a terminal and NO_COLOR is unset
-C_ERR="" C_OFF=""; if colour_ok 2; then C_ERR=$'\e[1;31m' C_OFF=$'\e[0m'; fi
-info() { printf '\e[1;34m==>\e[0m %s\n' "$*"; }
-ok()   { printf '\e[1;32m✓\e[0m %s\n' "$*"; }
-warn() { printf '\e[1;33m!\e[0m %s\n' "$*" >&2; }
+C_INFO="" C_OK="" C_WARN="" C_ERR="" C_BOLD="" C_OFF=""
+if colour_ok 2; then C_INFO=$'\e[1;34m' C_OK=$'\e[1;32m' C_WARN=$'\e[1;33m' C_ERR=$'\e[1;31m' C_BOLD=$'\e[1m' C_OFF=$'\e[0m'; fi
+info() { printf '%s==>%s %s\n' "$C_INFO" "$C_OFF" "$*" >&2; }
+ok()   { printf '%s✓%s %s\n' "$C_OK" "$C_OFF" "$*" >&2; }
+warn() { printf '%s!%s %s\n' "$C_WARN" "$C_OFF" "$*" >&2; }
 die()  { printf '%s✗%s %s\n' "$C_ERR" "$C_OFF" "$*" >&2; exit 1; }
 is_tty() { [ -t 0 ] && [ -t 1 ]; }
 

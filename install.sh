@@ -31,10 +31,12 @@ RELEASE_KEY="$(cat <<'SAND_RELEASE_KEY'
 SAND_RELEASE_KEY
 )"
 
-say()  { printf '\033[1;34m==>\033[0m %s\n' "$*"; }
-ok()   { printf '\033[1;32m✓\033[0m %s\n' "$*"; }
-warn() { printf '\033[1;33m!\033[0m %s\n' "$*" >&2; }
-die()  { printf '\033[1;31m✗\033[0m %s\n' "$*" >&2; exit 1; }
+# colour only on a terminal, and never with NO_COLOR set
+c() { if [ -z "${NO_COLOR:-}" ] && [ -t "$1" ]; then printf '\033[%sm' "$2"; fi; }
+say()  { printf '%s==>%s %s\n' "$(c 1 '1;34')" "$(c 1 0)" "$*"; }
+ok()   { printf '%s✓%s %s\n' "$(c 1 '1;32')" "$(c 1 0)" "$*"; }
+warn() { printf '%s!%s %s\n' "$(c 2 '1;33')" "$(c 2 0)" "$*" >&2; }
+die()  { printf '%s✗%s %s\n' "$(c 2 '1;31')" "$(c 2 0)" "$*" >&2; exit 1; }
 need() { command -v "$1" >/dev/null 2>&1 || die "$1 is required${2:+ ($2)}"; }
 sha256_of() { if command -v sha256sum >/dev/null; then sha256sum "$1" | cut -d' ' -f1; else shasum -a 256 "$1" | cut -d' ' -f1; fi; }
 
