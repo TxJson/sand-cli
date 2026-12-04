@@ -122,3 +122,15 @@ make_release() {
   SAND_INSTALL_DIR="$BATS_TEST_TMPDIR/mine" run bash "$REPO_ROOT/install.sh" --uninstall
   [ "$status" -ne 0 ]; [ -f "$BATS_TEST_TMPDIR/mine/precious" ]
 }
+
+@test "the installer never falls back to unsigned code on its own" {
+  export FAKE_CURL_LOG="$BATS_TEST_TMPDIR/curl.log"
+  PATH="$REPO_ROOT/tests/curlbin:$PATH" FAKE_CURL_LATEST=fail run bash "$REPO_ROOT/install.sh"
+  [ "$status" -ne 0 ]; [[ "$output" == *"Could not reach GitHub"* ]]
+  PATH="$REPO_ROOT/tests/curlbin:$PATH" FAKE_CURL_LATEST=https://github.com/TxJson/sand-cli/releases run bash "$REPO_ROOT/install.sh"
+  [ "$status" -ne 0 ]; [[ "$output" == *"no release yet"*"--main"* ]]
+  ! grep -q codeload "$FAKE_CURL_LOG"
+  [ ! -e "$HOME/.local/share/sand-cli" ]
+  PATH="$REPO_ROOT/tests/curlbin:$PATH" run bash "$REPO_ROOT/install.sh" --main
+  grep -q codeload "$FAKE_CURL_LOG"
+}

@@ -6,6 +6,7 @@
 # Options:
 #   --version vX.Y.Z   install that release instead of the latest
 #   --git              install a git clone of main instead (for contributors; updates with git pull)
+#   --main             install the unsigned development version from main (only when you mean it)
 #   --update           used by `sand self-update`: do nothing if already on the wanted version
 #   --force            reinstall even if already on the wanted version
 #   --uninstall        remove sand-cli (your containers and ~/.config/sand are kept)
@@ -37,12 +38,13 @@ die()  { printf '\033[1;31m✗\033[0m %s\n' "$*" >&2; exit 1; }
 need() { command -v "$1" >/dev/null 2>&1 || die "$1 is required${2:+ ($2)}"; }
 sha256_of() { if command -v sha256sum >/dev/null; then sha256sum "$1" | cut -d' ' -f1; else shasum -a 256 "$1" | cut -d' ' -f1; fi; }
 
-want="latest" mode=install force=0 git=0
+want="latest" mode=install force=0 git=0 main=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --version) want="${2:?--version needs a value}"; shift ;;
     --version=*) want="${1#*=}" ;;
     --git) git=1 ;;
+    --main) main=1 ;;
     --update) mode=update ;;
     --force) force=1 ;;
     --uninstall) mode=uninstall ;;
@@ -93,11 +95,16 @@ install_git() {
 }
 
 # ───────────────────────────── tarball install ─────────────────────────────
-resolve_tag() { # latest -> vX.Y.Z, or empty when the repo has no release yet
+resolve_tag() { # latest -> vX.Y.Z. Stops when GitHub can't be reached or there is no release:
+  # never falls back to unsigned code on its own (that takes --main)
   local url
   if [ "$want" != latest ]; then case "$want" in v*) echo "$want" ;; *) echo "v$want" ;; esac; return; fi
-  url="$(curl -fsSLI -o /dev/null -w '%{url_effective}' "https://github.com/$REPO/releases/latest" 2>/dev/null || true)"
-  case "$url" in */releases/tag/*) echo "${url##*/tag/}" ;; *) echo "" ;; esac
+  url="$(curl -fsSLI -o /dev/null -w '%{url_effective}' "https://github.com/$REPO/releases/latest" 2>/dev/null)" \
+    || die "Could not reach GitHub to find the latest release of $REPO. Check your connection and try again."
+  case "$url" in
+    */releases/tag/*) echo "${url##*/tag/}" ;;
+    *) die "$REPO has no release yet. Install the unsigned development version on purpose with --main (or --git)." ;;
+  esac
 }
 
 verify_release() { # dir: SHA256SUMS(.asc) + tarball already downloaded
@@ -136,14 +143,12 @@ install_tarball() {
     tarball="$SAND_TARBALL"; method=local
   else
     need curl
-    tag="$(resolve_tag)"
-    if [ -z "$tag" ]; then
-      warn "No release yet: installing the development version from main. It is unsigned and unverified."
-      [ "$mode" = update ] && [ "$force" = 0 ] && [ "$(sed -n 's/^method=//p' "$DEST/.install-info" 2>/dev/null)" = main ] \
-        && warn "Re-installing main (there is still no release)"
+    if [ $main = 1 ]; then
+      warn "Installing the development version from main. It is unsigned and unverified."
       tarball="$tmp/main.tar.gz"; method=main
       curl -fsSL "https://codeload.github.com/$REPO/tar.gz/refs/heads/main" -o "$tarball" || die "Download failed"
     else
+      tag="$(resolve_tag)" || exit 1
       ver="${tag#v}"
       if [ "$mode" = update ] && [ "$force" = 0 ] && [ "$(installed_version)" = "$ver" ] \
          && [ "$(sed -n 's/^method=//p' "$DEST/.install-info" 2>/dev/null)" = tarball ]; then

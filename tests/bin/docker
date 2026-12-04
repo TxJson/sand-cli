@@ -10,7 +10,7 @@ if [ -n "${FAKE_DOCKER_RUNNING:-}" ] && [ "$1 ${2:-}" = "container inspect" ]; t
 fi
 case "$1 ${2:-}" in
   "info --format") echo "${FAKE_NCPU:-}" ;;
-  "info "*|"info") echo '{}' ;;
+  "info "*) echo '{}' ;;
   "pull "*) echo "Error response from daemon: manifest for ${*: -1} not found: manifest unknown" >&2; exit 1 ;;
   "container inspect"|"image inspect"|"network inspect"|"volume inspect") echo "Error: No such object: ${*: -1}" >&2; exit 1 ;;
   *) exit 0 ;;

@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+# Fake curl for tests/install.bats. FAKE_CURL_LATEST: what /releases/latest redirects to
+# ("fail" = no connection). Downloads (-o FILE) fail; every call is logged in FAKE_CURL_LOG.
+echo "curl $*" >>"${FAKE_CURL_LOG:-/dev/null}"
+case "$*" in
+  *-w*url_effective*)
+    [ "${FAKE_CURL_LATEST:-fail}" = fail ] && exit 6
+    printf '%s' "$FAKE_CURL_LATEST" ;;
+  *) exit 22 ;;
+esac

@@ -9,9 +9,11 @@ install_method() { # git | tarball | main | local | rpm | deb | arch | brew | wi
 
 image_fingerprint() { (cd "$ROOT/image" && find . -type f | LC_ALL=C sort | xargs cat 2>/dev/null) | sha256; }
 
-latest_release_tag() { # -> vX.Y.Z, or empty when there is no release
-  local url; url="$(curl -fsSLI -o /dev/null -w '%{url_effective}' "https://github.com/$SAND_REPO/releases/latest" 2>/dev/null || true)"
-  case "$url" in */releases/tag/*) echo "${url##*/tag/}" ;; esac
+latest_release_tag() { # -> vX.Y.Z (stops when GitHub can't be reached or there is no release)
+  local url
+  url="$(curl -fsSLI -o /dev/null -w '%{url_effective}' "https://github.com/$SAND_REPO/releases/latest" 2>/dev/null)" \
+    || die "Could not reach GitHub to find the latest release of $SAND_REPO. Check your connection and try again."
+  case "$url" in */releases/tag/*) echo "${url##*/tag/}" ;; *) die "$SAND_REPO has no release yet" ;; esac
 }
 
 cmd_self_update() { # [version] [--force]
@@ -36,7 +38,7 @@ cmd_self_update() { # [version] [--force]
       SAND_INSTALL_DIR="$ROOT" bash "$ROOT/install.sh" "${args[@]}" || die "Update failed; the installed version was left as it was."
       ;;
     rpm|deb|arch)
-      tag="${want:-$(latest_release_tag)}"; [ -n "$tag" ] || die "No release found for $SAND_REPO"
+      tag="$want"; [ -n "$tag" ] || tag="$(latest_release_tag)" || exit 1
       case "$tag" in v*) ;; *) tag="v$tag" ;; esac
       if [ "${tag#v}" = "$SAND_VERSION" ] && [ ${#force[@]} -eq 0 ]; then ok "Already up to date ($tag)"; return; fi
       update_package "$method" "$tag"
