@@ -300,3 +300,15 @@ last_firewall() { grep -o 'firewall.sh [^ ]* [a-z]*' "$FAKE_DOCKER_LOG" | tail -
   [ "$status" -eq 1 ]; [[ "$output" == *"No such file"* ]]
   ! grep -qE "docker (build|create|start)" "$FAKE_DOCKER_LOG"
 }
+
+@test "a container started outside sand gets its firewall before use" {
+  make_instance alpha 'NET="strict"'
+  FAKE_DOCKER_RUNNING=1 FAKE_DOCKER_FAIL='exec*test -f /run/sand/net*' run "$REPO_ROOT/bin/sand" shell -n alpha
+  [ "$status" -eq 0 ]; [[ "$output" == *"started without its firewall"* ]]
+  [ "$(last_firewall)" = strict ]
+  : >"$FAKE_DOCKER_LOG"
+  FAKE_DOCKER_RUNNING=1 run "$REPO_ROOT/bin/sand" shell -n alpha
+  [ "$status" -eq 0 ]; ! grep -q firewall.sh "$FAKE_DOCKER_LOG"
+  run sand_eval 'NAME=alpha; load_cfg; run_args'
+  [[ "$output" == *"/run/sand:size=64k"* ]]
+}

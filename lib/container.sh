@@ -15,6 +15,7 @@ run_args() {
     --cap-add SETGID --cap-add SETUID --cap-add SETPCAP --cap-add SETFCAP
     --cap-add NET_BIND_SERVICE --cap-add AUDIT_WRITE
     --pids-limit 4096
+    --tmpfs "/run/sand:size=64k,mode=755"   # the firewall marker: gone after any restart, like the rules
     --restart no
     -e SAND_NAME="$NAME" -e SAND_PORTS="$PORTS"
     --label sand.name="$NAME"
@@ -106,7 +107,18 @@ finish_up() {
   return 0
 }
 
-ensure_running() { require_cfg; running || { bring_up; finish_up; }; }
+firewall_applied() { # the rules live in the network namespace and the marker in a tmpfs: both go with a restart
+  docker exec "$(cname)" test -f /run/sand/net >/dev/null 2>&1
+}
+
+ensure_running() {
+  require_cfg
+  if ! running; then bring_up; finish_up; return; fi
+  if ! firewall_applied; then   # started outside sand (Docker Desktop, docker start, a reboot policy)
+    warn "'$NAME' was started without its firewall: applying it now"
+    finish_up
+  fi
+}
 
 remove_instance_resources() {
   docker rm -f "$(cname)" >/dev/null 2>&1 || true
