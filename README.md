@@ -61,7 +61,9 @@ brew install sand-cli
    ```
 4. Open a new terminal. `sand` works from PowerShell, cmd and inside WSL. `sand self-update` from any of
    them updates the copy inside WSL. From cmd, put arguments containing `& | ^ % < >` in double quotes
-   (cmd itself reads those characters), or run sand inside WSL.
+   (cmd itself reads those characters). From PowerShell, quotes don't help: PowerShell hands such an
+   argument to `sand.cmd` unquoted and cmd splits it, so `sand exec -- echo "a&b"` runs `b` as a Windows
+   command. Run commands with these characters in a WSL terminal instead.
 
 Each release page has the exact commands for that version, and how to verify downloads by hand.
 

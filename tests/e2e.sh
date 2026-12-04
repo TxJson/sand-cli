@@ -54,7 +54,7 @@ if in_box 'for c in git mise zellij gh; do command -v $c >/dev/null || { echo "m
 if in_box 'test -w ~/work'; then pass "work folder is writable"; else fail "work folder not writable"; fi
 if in_box 'sand-agent catalog | grep -q "^claude" && sand-agent list >/dev/null'; then pass "sand-agent works"; else fail "sand-agent does not work"; fi
 if in_box 'grep -q "nolan" /run/sand/net'; then pass "firewall marker says nolan"; else fail "firewall marker missing or wrong"; fi
-if in_box 'test ! -w /run/sand/net && grep -q tmpfs <(findmnt -n -o FSTYPE /run/sand)'; then pass "firewall marker on a root-owned tmpfs"; else fail "firewall marker not on a root-owned tmpfs"; fi
+if in_box 'test ! -w /run/sand/net && awk '"'"'$2 == "/run/sand" {print $3}'"'"' /proc/mounts | grep -qx tmpfs'; then pass "firewall marker on a root-owned tmpfs"; else fail "firewall marker not on a root-owned tmpfs"; fi
 
 # ── strict: only the allowlist (github.com is in it, example.com isn't) ──
 sed -i 's/^NET=.*/NET="strict"/' "$SAND_CONFIG_DIR/instances/$name.env"

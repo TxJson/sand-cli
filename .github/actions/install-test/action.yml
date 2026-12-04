@@ -69,7 +69,9 @@ runs:
         cmd.exe /c (Join-Path $d "t.cmd")
         $bad = Check "cmd"
         if ($bad) { throw $bad }
-        # from PowerShell: reported, not enforced (how PowerShell quotes for .cmd files varies by version)
+        # from PowerShell: reported, not enforced. Known (README): PowerShell passes "x&y" to a .cmd
+        # file unquoted, and cmd splits it there; nothing in sand.cmd can prevent that
         & (Join-Path $d "sand.cmd") exec -- echo "a b" "x&y" "50%" "c^d" plain
         $bad = Check "PowerShell"
-        if ($bad) { Write-Host "::warning::sand.cmd from PowerShell: $bad" }
+        if ($bad) { Write-Host "::notice::sand.cmd from PowerShell (known, see README): $bad" }
+        exit 0   # the PowerShell case leaves cmd's failure in $LASTEXITCODE, which the runner would report
