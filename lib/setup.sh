@@ -1,9 +1,8 @@
 # `sand setup`: create or reconfigure a container.
 # shellcheck shell=bash
 
-setup_usage() {
+help_setup() {
   cat <<'EOF'
-usage: sand setup [-n NAME] [--image IMAGE] [--defaults] [--insecure-plain-secrets]
   --image IMAGE               base image, e.g. fedora:44 or ghcr.io/me/dev:1.0 (skips the OS questions)
   --defaults                  no questions: use saved values, or defaults for a new container
   --insecure-plain-secrets    store VPN credentials in an unencrypted file (not recommended)
@@ -15,11 +14,11 @@ cmd_setup() {
   while [ $# -gt 0 ]; do
     case "$1" in
       --defaults) interactive=0 ;;
-      --image) image_arg="${2:-}"; [ -n "$image_arg" ] || die "--image needs a value"; shift ;;
+      --image) image_arg="${2:-}"; [ -n "$image_arg" ] || usage_error "--image needs a value"; shift ;;
       --image=*) image_arg="${1#*=}" ;;
       --insecure-plain-secrets) plain_secrets=1 ;;
-      -h|--help) setup_usage; return 0 ;;
-      *) setup_usage >&2; die "Unknown option: $1" ;;
+      -*) usage_error "Unknown option: $1" ;;
+      *) usage_error "Unexpected argument: $1" ;;
     esac
     shift
   done

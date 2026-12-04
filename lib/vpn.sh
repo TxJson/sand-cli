@@ -224,6 +224,7 @@ cmd_vpn() {
 }
 cmd_vpn_logs() { resolve_name; require_cfg; docker logs -f --tail 50 "$(gname)"; }
 cmd_vpn_test() { # [host...]
+  positional 0 "" "$@"; set -- "${ARGS[@]+"${ARGS[@]}"}"
   resolve_name; require_cfg
   use_vpn || die "'$NAME' has no VPN to test"
   gw_running || die "VPN gateway $(gname) is not running. Start it with 'sand up -n $NAME'; see why with 'sand vpn-logs -n $NAME'"

@@ -21,9 +21,55 @@ setup() { common_setup; }
   [ "$status" -eq 0 ]; [ "$output" = "sand $(cat "$REPO_ROOT/VERSION")" ]
 }
 
-@test "unknown command fails" {
+@test "unknown command is a usage error" {
   run "$REPO_ROOT/bin/sand" frobnicate
-  [ "$status" -eq 1 ]; [[ "$output" == *"Unknown command 'frobnicate'"* ]]
+  [ "$status" -eq 2 ]; [[ "$output" == *"Unknown command 'frobnicate'"* ]]
+}
+
+@test "every command in the table has a function, and every command function is in the table" {
+  run sand_eval 'for c in $(command_names); do declare -F "cmd_${c//-/_}" >/dev/null || echo "no function: $c"; done
+                 for f in $(declare -F | awk "\$3 ~ /^cmd_/ {print \$3}"); do
+                   c="${f#cmd_}"; command_field "${c//_/-}" 1 >/dev/null || echo "not in the table: $f"; done'
+  [ "$status" -eq 0 ]; [ -z "$output" ]
+}
+
+@test "every command answers --help without touching docker, and help COMMAND matches" {
+  for c in $(sand_eval command_names); do
+    : >"$FAKE_DOCKER_LOG"
+    run "$REPO_ROOT/bin/sand" "$c" --help
+    [ "$status" -eq 0 ] || { echo "$c --help: $output"; false; }
+    [[ "${lines[0]}" == "usage: sand $c"* ]] || { echo "$c: ${lines[0]}"; false; }
+    [ ! -s "$FAKE_DOCKER_LOG" ] || { echo "$c --help called docker"; cat "$FAKE_DOCKER_LOG"; false; }
+    run "$REPO_ROOT/bin/sand" help "$c"
+    [[ "${lines[0]}" == "usage: sand $c"* ]]
+  done
+  run "$REPO_ROOT/bin/sand" -n x rebuild -h
+  [ "$status" -eq 0 ]; [ ! -s "$FAKE_DOCKER_LOG" ]
+}
+
+@test "commands refuse arguments and options they don't take" {
+  make_instance alpha
+  for args in "up extra" "down --force" "update --help-me" "shell foo" "rebuild --fresh" "rebuild x" \
+              "cp-out a b c" "export a b" "export -y" "destroy --force" "wipe x" "build a b" \
+              "self-update 1 2" "import" "cp-in" "version x" "list --all" "setup --nope" "code a b"; do
+    : >"$FAKE_DOCKER_LOG"
+    # shellcheck disable=SC2086
+    run "$REPO_ROOT/bin/sand" $args -n alpha
+    [ "$status" -eq 2 ] || { echo "sand $args: status $status: $output"; false; }
+    [[ "$output" == *"usage: sand"* ]] || { echo "sand $args: $output"; false; }
+    ! grep -qE "docker (create|start|build|rm|stop|run|exec)" "$FAKE_DOCKER_LOG" || { echo "sand $args acted"; false; }
+  done
+}
+
+@test "exec passes its command's own -n and --help through" {
+  run sand_eval 'cmd_exec() { echo "NAME=$NAME ARGS=$*"; }; main exec head -n 5 f'
+  [ "$output" = "NAME= ARGS=head -n 5 f" ]
+  run sand_eval 'cmd_exec() { echo "NAME=$NAME ARGS=$*"; }; main exec -n box ls --help'
+  [ "$output" = "NAME=box ARGS=ls --help" ]
+  run sand_eval 'cmd_exec() { echo "NAME=$NAME ARGS=$*"; }; main -n box exec -- ls -n z'
+  [ "$output" = "NAME=box ARGS=-- ls -n z" ]
+  run "$REPO_ROOT/bin/sand" exec
+  [ "$status" -eq 2 ]; [[ "$output" == *"Missing the command"* ]]
 }
 
 @test "-n works before and after the command, --name= too, and stops at --" {

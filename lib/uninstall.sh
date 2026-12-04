@@ -25,19 +25,20 @@ purge_everything() { # every container, its volume/network/gateway, settings, se
   ok "Removed settings ($CONFIG_DIR)"
 }
 
+help_uninstall() {
+  echo "Removes sand-cli the way it was installed (installer, package manager, Homebrew or git clone)."
+  echo "Containers, their home volumes and settings are kept unless you pass --purge, which deletes"
+  echo "every sand container, volume, network, image, stored VPN credential and ssh entry as well."
+}
+
 cmd_uninstall() { # [--purge] [-y|--yes]
   local purge=0 yes=0 method what keep
   while [ $# -gt 0 ]; do
     case "$1" in
       --purge) purge=1 ;;
       -y|--yes) yes=1 ;;
-      -h|--help)
-        echo "usage: sand uninstall [--purge] [--yes]"
-        echo "Removes sand-cli the way it was installed (installer, package manager, Homebrew or git clone)."
-        echo "Containers, their home volumes and settings are kept unless you pass --purge, which deletes"
-        echo "every sand container, volume, network, image, stored VPN credential and ssh entry as well."
-        return 0 ;;
-      *) die "Unknown option: $1 (see sand uninstall --help)" ;;
+      -*) usage_error "Unknown option: $1" ;;
+      *) usage_error "Unexpected argument: $1" ;;
     esac
     shift
   done

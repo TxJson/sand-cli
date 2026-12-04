@@ -17,6 +17,7 @@ ask_passphrase() { # [twice] -> passphrase on stdout
 }
 
 cmd_export() { # [file]
+  positional 0 1 "$@"; set -- "${ARGS[@]+"${ARGS[@]}"}"
   resolve_name; require_cfg
   local inc_home=1 inc_image=1 inc_vpn=0 encrypt=0
   if is_tty; then
@@ -101,7 +102,8 @@ import_rollback() { # an import failed or was interrupted: remove what it create
 }
 
 cmd_import() { # file
-  local file="${1:-}"; [ -f "$file" ] || die "usage: sand import <bundle> [-n new-name]"
+  positional 1 1 "$@"
+  local file="${ARGS[0]}"; [ -f "$file" ] || die "No such file: $file"
   local work; work="$(mktemp -d "$(dirname "$(realpath_f "$file")")/.sand-import.XXXXXX")"
   TMP_DIRS+=("$work")
 

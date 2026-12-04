@@ -17,7 +17,12 @@ latest_release_tag() { # -> vX.Y.Z, or empty when there is no release
 cmd_self_update() { # [version] [--force]
   local want="" force=() method before tag
   while [ $# -gt 0 ]; do
-    case "$1" in --force) force=(--force) ;; -*) die "Unknown option: $1" ;; *) want="$1" ;; esac; shift
+    case "$1" in
+      --force) force=(--force) ;;
+      -*) usage_error "Unknown option: $1" ;;
+      *) [ -z "$want" ] || usage_error "Only one version at a time"; want="$1" ;;
+    esac
+    shift
   done
   method="$(install_method)"; before="$(image_fingerprint)"
   info "sand $SAND_VERSION (installed via: $method)"

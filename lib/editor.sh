@@ -120,19 +120,21 @@ editor_run() { # id args... run an editor's CLI (never via the WSL remote extens
   fi
 }
 
+help_code() {
+  echo "Opens an editor on this computer, connected to the container over SSH (default DIR: ~/work)."
+  echo "  --editor E   one of: $(editor_ids | paste -sd' ' -)"
+  echo "Default editor: \$SAND_EDITOR, else the first one installed."
+  echo "Any other SSH-capable editor: connect to host sand-<name>."
+}
+
 cmd_code() { # [--editor ID] [dir under ~, default work]
   local id="" dir="" ext how
   while [ $# -gt 0 ]; do
     case "$1" in
-      --editor|-e) id="${2:?--editor needs a value}"; shift ;;
+      --editor|-e) [ -n "${2:-}" ] || usage_error "--editor needs a value"; id="$2"; shift ;;
       --editor=*) id="${1#*=}" ;;
-      -h|--help)
-        echo "usage: sand code [--editor $(editor_ids | paste -sd'|' -)] [DIR]"
-        echo "Opens an editor on this computer connected to the container over SSH (default DIR: ~/work)."
-        echo "Default editor: \$SAND_EDITOR, else the first one installed. Any other SSH-capable editor: connect to host sand-<name>."
-        return 0 ;;
-      -*) die "Unknown option: $1 (see sand code --help)" ;;
-      *) dir="$1" ;;
+      -*) usage_error "Unknown option: $1" ;;
+      *) [ -z "$dir" ] || usage_error "Only one folder at a time"; dir="$1" ;;
     esac
     shift
   done

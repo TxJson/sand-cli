@@ -14,7 +14,7 @@ done
 ROOT="$(cd "$(dirname "$_self")/.." && pwd)"
 unset _self _dir
 
-for _m in ui core ports images secrets vpn container profiles editor bundle setup selfupdate uninstall commands; do
+for _m in ui core cli ports images secrets vpn container profiles editor bundle setup selfupdate uninstall commands; do
   # shellcheck source=/dev/null
   . "$ROOT/lib/$_m.sh"
 done
@@ -32,57 +32,18 @@ cleanup() {
 }
 
 main() {
-  # The container name comes only from -n/--name (anywhere before "--"). A plain $NAME from the
-  # environment is ignored: WSL and some shells set it to the hostname.
-  NAME=""
-  local -a args=(); local seen_dd=0
-  while [ $# -gt 0 ]; do
-    if [ $seen_dd = 0 ]; then
-      case "$1" in
-        -n|--name) [ $# -ge 2 ] || die "$1 needs a container name"; NAME="$2"; shift 2; continue ;;
-        --name=*) NAME="${1#*=}"; shift; continue ;;
-        --) seen_dd=1 ;;
-      esac
-    fi
-    args+=("$1"); shift
-  done
-  set -- "${args[@]+"${args[@]}"}"
-  local cmd="${1:-help}"; shift || true
-  case "$cmd" in
-    version|--version|-V|help|-h|--help) ;;
-    self-update|upgrade|uninstall) refuse_sudo ;;
+  # The container name comes only from -n/--name. A plain $NAME from the environment is
+  # ignored: WSL and some shells set it to the hostname.
+  if ! parse_command_line "$@"; then command_help "$CMD"; return 0; fi
+  set -- "${CMD_ARGS[@]+"${CMD_ARGS[@]}"}"
+  # a command without arguments in the table takes none
+  if [ -z "$(command_field "$CMD" 3)" ] && [ $# -gt 0 ]; then usage_error "'sand $CMD' takes no arguments (got: $*)"; fi
+  case "$CMD" in
+    version|help|completion) ;;
+    self-update|uninstall) refuse_sudo ;;
     *) refuse_sudo; check_docker_access ;;
   esac
-  case "$cmd" in
-    setup)    cmd_setup "$@" ;;
-    up|start) cmd_up ;;
-    down|stop) cmd_down ;;
-    shell)    cmd_shell ;;
-    tui)      cmd_tui ;;
-    code)     cmd_code "$@" ;;
-    exec)     cmd_exec "$@" ;;
-    ports)    cmd_ports ;;
-    list|ls|status) cmd_list ;;
-    logs)     cmd_logs ;;
-    cp-in)    cmd_cp_in "$@" ;;
-    cp-out)   cmd_cp_out "$@" ;;
-    firewall) cmd_firewall ;;
-    vpn)      cmd_vpn ;;
-    vpn-logs) cmd_vpn_logs ;;
-    vpn-test|vpn-ping) cmd_vpn_test "$@" ;;
-    update)   cmd_update ;;
-    rebuild)  cmd_rebuild "$@" ;;
-    wipe)     cmd_wipe "$@" ;;
-    destroy)  cmd_destroy "$@" ;;
-    build)    cmd_build "$@" ;;
-    export)   cmd_export "$@" ;;
-    import)   cmd_import "$@" ;;
-    version|--version|-V) cmd_version ;;
-    self-update|upgrade) cmd_self_update "$@" ;;
-    uninstall) cmd_uninstall "$@" ;;
-    help|-h|--help) cmd_help ;;
-    *) die "Unknown command '$cmd' (see: sand help)" ;;
-  esac
+  "cmd_${CMD//-/_}" "$@"
 }
 
 # Tests source this file to reach the functions without running a command.

@@ -23,10 +23,12 @@ declare -A NET_DESC=(
 )
 
 # ───────────────────────────── output ─────────────────────────────
+colour_ok() { [ -z "${NO_COLOR:-}" ] && [ -t "$1" ]; }   # fd -> 0 when it is a terminal and NO_COLOR is unset
+C_ERR="" C_OFF=""; if colour_ok 2; then C_ERR=$'\e[1;31m' C_OFF=$'\e[0m'; fi
 info() { printf '\e[1;34m==>\e[0m %s\n' "$*"; }
 ok()   { printf '\e[1;32m✓\e[0m %s\n' "$*"; }
 warn() { printf '\e[1;33m!\e[0m %s\n' "$*" >&2; }
-die()  { printf '\e[1;31m✗\e[0m %s\n' "$*" >&2; exit 1; }
+die()  { printf '%s✗%s %s\n' "$C_ERR" "$C_OFF" "$*" >&2; exit 1; }
 is_tty() { [ -t 0 ] && [ -t 1 ]; }
 
 # ───────────────────────────── who runs sand ─────────────────────────────
