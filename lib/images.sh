@@ -73,13 +73,47 @@ build_image() { # [--fresh]
   # or the LAN. A VPN app on the host (e.g. Mullvad) can block that network: then
   # SAND_BUILD_HOST_NETWORK=1 builds with the host's network instead.
   [ "${SAND_BUILD_HOST_NETWORK:-}" = 1 ] && extra+=(--network host)
-  info "Building image $(std_iname) from $BASE_IMAGE ($FAMILY)"
-  docker build "${extra[@]}" -t "$(std_iname)" \
+  info "Building image $(std_iname) from $BASE_IMAGE ($FAMILY): a few minutes"
+  run_build "${extra[@]}" -t "$(std_iname)" \
     --build-arg BASE_IMAGE="$BASE_IMAGE" --build-arg FAMILY="$FAMILY" \
     --build-context families="$ctx" \
     --label sand.base="$BASE_IMAGE" --label sand.family="$FAMILY" \
     -f "$ROOT/image/Dockerfile" "$ROOT/image" \
-    || die "Building the image failed. If downloads timed out, check that Docker containers can reach the internet (a VPN app on this computer can block them: then try SAND_BUILD_HOST_NETWORK=1)."
+    || die "Building the image failed${BUILD_LOG:+ (full output: $BUILD_LOG)}. If downloads timed out, check that Docker containers can reach the internet (a VPN app on this computer can block them: then try SAND_BUILD_HOST_NETWORK=1)."
+}
+
+# docker build without the flood: the whole output goes to a log in the settings folder, a
+# terminal shows the current step on one line, and a failure shows the end of the log.
+# SAND_DEBUG=1 streams everything instead.
+BUILD_LOG=""
+run_build() { # docker build arguments...
+  local rc=0
+  if [ "${SAND_DEBUG:-}" = 1 ]; then
+    docker build "$@"
+    return
+  fi
+  BUILD_LOG="$CONFIG_DIR/logs/build-$(std_iname | tr -c 'A-Za-z0-9._\n-' '-').log"
+  mkdir -p "${BUILD_LOG%/*}"
+  docker build --progress=plain "$@" 2>&1 | tee "$BUILD_LOG" | build_progress || rc=$?
+  if [ $rc != 0 ]; then
+    echo "   ... the last lines of $BUILD_LOG:" >&2
+    tail -n 30 "$BUILD_LOG" | sed 's/^/   /' >&2
+  fi
+  return $rc
+}
+
+build_progress() { # docker's plain build output on stdin -> one updating step line on a terminal
+  local line cols re='^#[0-9]+ (\[[^]]*\] .*)'
+  if ! [ -t 2 ]; then
+    cat >/dev/null
+    return 0
+  fi
+  cols="${COLUMNS:-$(tput cols 2>/dev/null || echo 80)}"
+  while IFS= read -r line; do
+    [[ "$line" =~ $re ]] || continue
+    printf '\r\e[K   %s' "${BASH_REMATCH[1]:0:cols-4}" >&2
+  done
+  printf '\r\e[K' >&2
 }
 
 ensure_image() {

@@ -217,7 +217,9 @@ when its settings changed shape; home is kept.
   only) and `sand ports` can be piped. `NO_COLOR=1` turns colour off.
 * Exit codes: `0` done, `1` failed, `2` wrong usage (unknown command or option). `sand exec`, `sand
   shell` and `sand tui` end with the status of what ran inside.
-* `SAND_DEBUG=1 sand …` shows every step with its file and line.
+* Image builds show one line with the current step; the full output is in
+  `~/.config/sand/logs/build-<image>.log`, and its end is shown when a build fails.
+* `SAND_DEBUG=1 sand …` shows every step with its file and line, and the whole build output.
 * Image builds no longer use the host's network. If downloads time out because a VPN app on this
   computer blocks container traffic, `SAND_BUILD_HOST_NETWORK=1` brings the old behaviour back.
 

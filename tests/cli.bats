@@ -484,3 +484,19 @@ complete_sand() { # words... (the last one is being completed) -> COMPREPLY, one
   FAKE_DOCKER_RUNNING=1 FAKE_DOCKER_FAIL='exec -i -u dev -w /home/dev/work sand-alpha false' run "$REPO_ROOT/bin/sand" exec -n alpha false
   [ "$status" -eq 1 ]; [[ "$output" != *"stopped:"* ]]
 }
+
+@test "an image build is quiet, logs everything, and shows the log's end when it fails" {
+  run "$REPO_ROOT/bin/sand" setup -n box --defaults </dev/null
+  [ "$status" -eq 0 ]
+  grep -q "docker build --progress=plain" "$FAKE_DOCKER_LOG"
+  [ -f "$SAND_CONFIG_DIR/logs/build-sand-ubuntu-26.04.log" ]
+  FAKE_DOCKER_FAIL='build *' run "$REPO_ROOT/bin/sand" build -n box
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"the last lines of $SAND_CONFIG_DIR/logs/build-sand-ubuntu-26.04.log"* ]]
+  [[ "$output" == *"   fake failure"* ]]
+  [[ "$output" == *"full output: $SAND_CONFIG_DIR/logs/"* ]]
+  : >"$FAKE_DOCKER_LOG"
+  SAND_DEBUG=1 run "$REPO_ROOT/bin/sand" build -n box
+  grep -q "docker build -t" "$FAKE_DOCKER_LOG"
+  ! grep -q -- "--progress=plain" "$FAKE_DOCKER_LOG"
+}
