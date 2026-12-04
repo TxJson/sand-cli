@@ -11,7 +11,8 @@ USER_ALLOWLIST="$CONFIG_DIR/allowlist.txt"
 DEFAULT_ALLOWLIST="$ROOT/config/allowlist.txt"
 DISTROS_FILE="$ROOT/image/distros.conf"
 AGENT_SCRIPT="$ROOT/image/rootfs/usr/local/bin/sand-agent"
-GLUETUN_IMAGE="qmcgaw/gluetun:v3.41.3"
+# pinned by digest: the gateway sees the VPN credentials (refresh: hub.docker.com/v2/repositories/qmcgaw/gluetun/tags/<tag>)
+GLUETUN_IMAGE="qmcgaw/gluetun:v3.41.3@sha256:fa19cc76b2af13d57a8d3dc3066f2ada061b1c761b8aecf989b3877c0486e027"
 DEFAULT_PORTS="3000-3010 4000 5000 5173 8000 8080 8888"
 DEFAULT_IMAGE="ubuntu:26.04"
 

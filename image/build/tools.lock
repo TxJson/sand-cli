@@ -1,0 +1,13 @@
+# Upstream tools in the sand image, pinned (image/build/tools.sh verifies every download).
+# Refresh with scripts/update-tools.sh, then review the diff.
+# tool|arch|url|sha256
+mise|x86_64|https://github.com/jdx/mise/releases/download/v2026.12.2/mise-v2026.12.2-linux-x64-musl.tar.gz|8fcf2b2397c9b01c3d1ebd3af93cd1eef100f40d19d8d0c4a3c3e3c80de79a10
+mise|aarch64|https://github.com/jdx/mise/releases/download/v2026.12.2/mise-v2026.12.2-linux-arm64-musl.tar.gz|2f5c21a6bd097808710a686964959ab9517057518e14d531e319bcf17e230821
+zellij|x86_64|https://github.com/zellij-org/zellij/releases/download/v0.46.1/zellij-x86_64-unknown-linux-musl.tar.gz|1633211357c236053b51d1ae6415c23f7ff71aaae8e087315e499ceca1b17fa4
+zellij|aarch64|https://github.com/zellij-org/zellij/releases/download/v0.46.1/zellij-aarch64-unknown-linux-musl.tar.gz|5371af1eae34a22da0fdc0a2d4c4bff648e3e75345adb341f14d93d678487c5c
+gum|x86_64|https://github.com/charmbracelet/gum/releases/download/v2.0.2/gum_2.0.2_Linux_x86_64.tar.gz|d842e06d93dbed90af48cb8dd10698db6f22e331fc40346bb37bbc753109edc2
+gum|aarch64|https://github.com/charmbracelet/gum/releases/download/v2.0.2/gum_2.0.2_Linux_arm64.tar.gz|8ebf8b54ec1e8c81f2bb58b59ff9b70998186a4d11375f0cf357b80e0ccfa1d5
+starship|x86_64|https://github.com/starship/starship/releases/download/v1.27.0/starship-x86_64-unknown-linux-musl.tar.gz|10c8eb4cb3b761d9bf59ea828444c2dab36c900b7d69a69e08814b286969df89
+starship|aarch64|https://github.com/starship/starship/releases/download/v1.27.0/starship-aarch64-unknown-linux-musl.tar.gz|341f5cbf24699fa0b27ec88965ad25f862ea09e15d35a543fd6ffdff1d2aa00d
+gh|x86_64|https://github.com/cli/cli/releases/download/v2.106.1/gh_2.106.1_linux_amd64.tar.gz|1bbab1a7006c882dcfb729ea48dd592958b0a681b38da26692018f941955266d
+gh|aarch64|https://github.com/cli/cli/releases/download/v2.106.1/gh_2.106.1_linux_arm64.tar.gz|b661012cb007e5bb27ddc95946c1a4280d266f93af0c99cae7623b7480b72024

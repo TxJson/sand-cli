@@ -111,3 +111,18 @@ setup() { common_setup; }
   run sand_eval "ROOT='$BATS_TEST_TMPDIR'; echo 'gitdir: /elsewhere' >'$BATS_TEST_TMPDIR/.git'; install_method"
   [ "$output" = git ]
 }
+
+@test "image builds use pinned tools and Docker's own network unless asked" {
+  for t in mise zellij gum starship gh; do
+    for a in x86_64 aarch64; do
+      grep -Eq "^$t\|$a\|https://github.com/[^|]+\|[0-9a-f]{64}$" "$REPO_ROOT/image/build/tools.lock" || { echo "no pin: $t $a"; false; }
+    done
+  done
+  ! grep -Eq '\| *(ba)?sh' "$REPO_ROOT/image/build/tools.sh"
+  run sand_eval 'BASE_IMAGE=fedora:44 FAMILY=dnf IMAGE=""; build_image'
+  ! grep -q -- '--network host' "$FAKE_DOCKER_LOG"
+  SAND_BUILD_HOST_NETWORK=1 run sand_eval 'BASE_IMAGE=fedora:44 FAMILY=dnf IMAGE=""; build_image'
+  grep -q -- '--network host' "$FAKE_DOCKER_LOG"
+  run sand_eval 'echo "$GLUETUN_IMAGE"'
+  [[ "$output" == qmcgaw/gluetun:*@sha256:* ]]
+}

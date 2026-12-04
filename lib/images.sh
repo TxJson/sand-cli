@@ -69,15 +69,17 @@ build_image() { # [--fresh]
   local extra=() ctx
   [ "${1:-}" = --fresh ] && extra=(--pull --no-cache)
   if [ -d "$USER_FAMILIES_DIR" ]; then ctx="$USER_FAMILIES_DIR"; else ctx="$(mktemp -d)"; TMP_DIRS+=("$ctx"); fi
+  # The build runs on Docker's own network, so its scripts can't reach services on this computer
+  # or the LAN. A VPN app on the host (e.g. Mullvad) can block that network: then
+  # SAND_BUILD_HOST_NETWORK=1 builds with the host's network instead.
+  [ "${SAND_BUILD_HOST_NETWORK:-}" = 1 ] && extra+=(--network host)
   info "Building image $(std_iname) from $BASE_IMAGE ($FAMILY)"
-  # --network host: the build only fetches packages and tools, and a VPN app on the host
-  # (e.g. Mullvad) can block Docker's bridge network.
-  docker build "${extra[@]}" --network host -t "$(std_iname)" \
+  docker build "${extra[@]}" -t "$(std_iname)" \
     --build-arg BASE_IMAGE="$BASE_IMAGE" --build-arg FAMILY="$FAMILY" \
     --build-context families="$ctx" \
     --label sand.base="$BASE_IMAGE" --label sand.family="$FAMILY" \
     -f "$ROOT/image/Dockerfile" "$ROOT/image" \
-    || die "Building the image failed. If downloads timed out, check that Docker containers can reach the internet."
+    || die "Building the image failed. If downloads timed out, check that Docker containers can reach the internet (a VPN app on this computer can block them: then try SAND_BUILD_HOST_NETWORK=1)."
 }
 
 ensure_image() {
