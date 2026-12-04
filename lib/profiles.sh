@@ -33,11 +33,9 @@ ctr_file_sums() { # paths under the container's ~ -> the same list, from inside 
 # Copies paths under ~ into the container. Returns non-zero unless the copy worked and every
 # file arrived with the same content: setup deletes the originals only after that.
 copy_profile() { # paths...
-  local p d missing
-  local -a st
-  tar -C "$HOME" -cf - -- "$@" | docker exec -i -u root "$(cname)" tar -C /home/dev -xf - --no-same-owner
-  st=("${PIPESTATUS[@]}")
-  if [ "${st[0]}" != 0 ] || [ "${st[1]}" != 0 ]; then
+  local p d missing rc=0
+  tar -C "$HOME" -cf - -- "$@" | docker exec -i -u root "$(cname)" tar -C /home/dev -xf - --no-same-owner || rc=$?
+  if [ $rc != 0 ]; then   # either side (pipefail)
     warn "Copying ~/${*// /, ~/} failed (some files could not be read or written)"
     return 1
   fi

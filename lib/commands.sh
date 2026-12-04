@@ -12,12 +12,13 @@ cmd_down() {
   runtime_secrets_clear
   if [ $was = 1 ]; then ok "Stopped $(cname)"; else ok "'$NAME' was not running"; fi
 }
-cmd_shell() { resolve_name; ensure_running; docker exec "$(tty_flags)" -e TERM -e COLORTERM -u dev -w /home/dev/work "$(cname)" bash; }
-cmd_tui()   { resolve_name; ensure_running; docker exec -it -e TERM -e COLORTERM -u dev -w /home/dev/work "$(cname)" zellij attach --create sand; }
+# shell, tui and exec end with the status of what ran inside: that is the user's, not a sand failure
+cmd_shell() { resolve_name; ensure_running; docker exec "$(tty_flags)" -e TERM -e COLORTERM -u dev -w /home/dev/work "$(cname)" bash || exit $?; }
+cmd_tui()   { resolve_name; ensure_running; docker exec -it -e TERM -e COLORTERM -u dev -w /home/dev/work "$(cname)" zellij attach --create sand || exit $?; }
 cmd_exec()  {
   [ "${1:-}" = -- ] && shift
   [ $# -gt 0 ] || usage_error "Missing the command to run"
-  resolve_name; ensure_running; docker exec "$(tty_flags)" -u dev -w /home/dev/work "$(cname)" "$@"
+  resolve_name; ensure_running; docker exec "$(tty_flags)" -u dev -w /home/dev/work "$(cname)" "$@" || exit $?
 }
 
 cmd_ports() {
