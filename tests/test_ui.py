@@ -111,3 +111,44 @@ class SecretTests(unittest.TestCase):
         self.assertEqual(result(out), "abd")
         out = drive(self.snippet(), [b"wrong", b"\x15", b"ok", ENTER])
         self.assertEqual(result(out), "ok")
+
+
+def drive_sand(args, keys, tmp, settle=0.6):
+    """Run bin/sand in a pty with a throwaway HOME and config, the fake docker, and send keys."""
+    pid, fd = pty.fork()
+    if pid == 0:
+        env = dict(os.environ, HOME=tmp, SAND_CONFIG_DIR=os.path.join(tmp, "config"), NO_COLOR="1",
+                   PATH=os.path.join(ROOT, "tests", "bin") + os.pathsep + os.environ["PATH"])
+        os.execvpe(os.path.join(ROOT, "bin", "sand"), ["sand"] + args, env)
+    out = b""
+
+    def read(wait):
+        nonlocal out
+        end = time.time() + wait
+        while time.time() < end:
+            if select.select([fd], [], [], 0.05)[0]:
+                try:
+                    out += os.read(fd, 65536)
+                except OSError:
+                    return
+
+    for k in keys:
+        read(settle)
+        os.write(fd, k)
+    read(1.0)
+    _, status = os.waitpid(pid, 0)
+    return os.waitstatus_to_exitcode(status), out.decode(errors="replace")
+
+
+class ConfirmTests(unittest.TestCase):
+    def test_purge_needs_the_word_not_just_yes(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            os.makedirs(os.path.join(tmp, "config", "instances"))
+            with open(os.path.join(tmp, "config", "instances", "keep.env"), "w") as f:
+                f.write('BASE_IMAGE="ubuntu:26.04"\n')
+            code, out = drive_sand(["uninstall", "--purge"], [b"y" + ENTER], tmp)
+            self.assertNotEqual(code, 0)
+            self.assertIn("Type 'purge'", out)
+            self.assertIn("Aborted", out)
+            self.assertTrue(os.path.exists(os.path.join(tmp, "config", "instances", "keep.env")))

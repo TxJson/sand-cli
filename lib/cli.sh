@@ -10,7 +10,7 @@ COMMANDS=(
   "list;ls status;[--json | -q];show all containers;Containers"
   "up;start;;start (VPN → container → firewall);Containers"
   "down;stop;;stop;Containers"
-  "rebuild;;[--image IMG];rebuild the image from scratch, recreate the container, keep home;Containers"
+  "rebuild;;[--image IMG] [-y];rebuild the image from scratch, recreate the container, keep home;Containers"
   "wipe;;[-y];DELETE everything in the container and recreate it fresh;Containers"
   "destroy;;[-y];DELETE the container, its home, settings and VPN credentials;Containers"
   "tui;;;zellij dashboard (agent launcher, shell, monitor);Use"

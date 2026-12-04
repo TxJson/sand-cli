@@ -126,22 +126,37 @@ cmd_update() {
   finish_up
 }
 
-cmd_rebuild() { # [--image IMAGE]: fresh image + recreate container, home volume kept
-  local image=""
+help_rebuild() {
+  echo "  --image IMG   switch to another base image first"
+  echo "  -y, --yes     don't ask before dropping an imported system snapshot"
+  echo "A container imported with a system snapshot loses the snapshot's system-level changes"
+  echo "(packages installed with sudo); its home is kept."
+}
+
+cmd_rebuild() { # [--image IMAGE] [-y]: fresh image + recreate container, home volume kept
+  local image="" yes=0
   while [ $# -gt 0 ]; do
     case "$1" in
       --image) [ -n "${2:-}" ] || usage_error "--image needs a value"; image="$2"; shift ;;
       --image=*) image="${1#*=}"; [ -n "$image" ] || usage_error "--image needs a value" ;;
+      -y|--yes) yes=1 ;;
       -*) usage_error "Unknown option: $1" ;;
       *) usage_error "Unexpected argument: $1" ;;
     esac
     shift
   done
   resolve_name; lock_instance; require_cfg
-  if [ -n "$image" ]; then
-    BASE_IMAGE="$image"; resolve_family || die "Pick another image"; IMAGE=""; save_cfg
+  if [ -n "$IMAGE" ]; then   # an imported system snapshot: rebuilding drops what was installed with sudo
+    warn "'$NAME' runs the imported system snapshot $IMAGE: a rebuild drops its system-level changes (home is kept)"
+    if [ $yes = 0 ]; then
+      is_tty || die "Refusing to drop the snapshot without a terminal to confirm (pass --yes)"
+      ui_confirm "Drop the snapshot and rebuild from $BASE_IMAGE?" n || die "Aborted: nothing changed"
+    fi
   fi
-  [ -n "$IMAGE" ] && { warn "Leaving snapshot image $IMAGE; system-level changes from it are dropped (home is kept)"; IMAGE=""; save_cfg; }
+  if [ -n "$image" ]; then
+    BASE_IMAGE="$image"; resolve_family || die "Pick another image"
+  fi
+  IMAGE=""; save_cfg
   build_image --fresh; use_vpn && docker pull -q "$GLUETUN_IMAGE" >/dev/null; bring_up; finish_up
 }
 

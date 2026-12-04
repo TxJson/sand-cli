@@ -57,7 +57,12 @@ cmd_uninstall() { # [--purge] [-y|--yes]
   echo "   $keep"
   if [ $yes = 0 ]; then
     is_tty || die "Refusing to uninstall without a terminal to confirm (pass --yes)"
-    ui_confirm "Uninstall sand-cli?" n || die "Aborted: nothing changed"
+    if [ $purge = 1 ]; then   # deletes every container's home: type it, like destroy
+      local ans; IFS= read -r -p "Type 'purge' to delete everything listed above: " ans </dev/tty
+      [ "$ans" = purge ] || die "Aborted: nothing changed"
+    else
+      ui_confirm "Uninstall sand-cli?" n || die "Aborted: nothing changed"
+    fi
   fi
 
   [ $purge = 1 ] && purge_everything

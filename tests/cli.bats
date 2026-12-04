@@ -394,3 +394,13 @@ print("ok")' "$output"
   FAKE_DOCKER_FAIL='*sand-agent update*' run "$REPO_ROOT/bin/sand" update -n alpha
   [[ "$output" == *"Updating agents and tools failed"* ]]
 }
+
+@test "rebuild asks before dropping an imported snapshot" {
+  make_instance alpha 'IMAGE="sand-snap:alpha"'
+  run "$REPO_ROOT/bin/sand" rebuild -n alpha </dev/null
+  [ "$status" -eq 1 ]; [[ "$output" == *"--yes"* ]]
+  grep -q 'IMAGE="sand-snap:alpha"' "$SAND_CONFIG_DIR/instances/alpha.env"
+  ! grep -q "docker build" "$FAKE_DOCKER_LOG"
+  run "$REPO_ROOT/bin/sand" rebuild -n alpha --yes </dev/null
+  [ "$status" -eq 0 ]; grep -q 'IMAGE=""' "$SAND_CONFIG_DIR/instances/alpha.env"
+}
