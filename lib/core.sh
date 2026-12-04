@@ -132,7 +132,39 @@ parse_cfg() { # file
     done
     printf -v "$key" '%s' "$out$val"
   done <"$1"
+  CFG_ERROR="$(cfg_invalid)"
+  [ -z "$CFG_ERROR" ]
 }
+
+SECRET_KEY_NAMES="WIREGUARD_PRIVATE_KEY WIREGUARD_PRESHARED_KEY OPENVPN_USER OPENVPN_PASSWORD WG_CONF"
+IMAGE_RE='^[A-Za-z0-9][A-Za-z0-9._/:@-]*$'
+
+cfg_invalid() { # prints what is wrong with the current settings (nothing when they are valid)
+  local k
+  case "$NET" in nolan|strict|open) ;; *) echo "NET must be nolan, strict or open"; return ;; esac
+  for k in GPU SUDO SSH_ACCESS; do
+    case "${!k}" in yes|no) ;; *) echo "$k must be yes or no"; return ;; esac
+  done
+  valid_ports "$PORTS" || { echo "PORTS is not a list of ports"; return; }
+  [[ "$SSH_PORT" =~ ^[0-9]{0,5}$ ]] && { [ -z "$SSH_PORT" ] || range_len "$SSH_PORT" >/dev/null; } \
+    || { echo "SSH_PORT is not a port"; return; }
+  [[ "$CPUS" =~ ^([0-9]+(\.[0-9]+)?)?$ ]] || { echo "CPUS is not a number"; return; }
+  [[ "$MEMORY" =~ ^([0-9]+(\.[0-9]+)?[bkmgBKMG]?)?$ ]] || { echo "MEMORY is not a size like 8g"; return; }
+  [[ "$BASE_IMAGE" =~ $IMAGE_RE ]] || { echo "BASE_IMAGE is not an image name"; return; }
+  [ -z "$IMAGE" ] || [[ "$IMAGE" =~ $IMAGE_RE ]] || { echo "IMAGE is not an image name"; return; }
+  [[ "$FAMILY" =~ ^[a-z0-9][a-z0-9_.-]*$ ]] || { echo "FAMILY is not a family name"; return; }
+  [[ "$AGENTS" =~ ^[a-z0-9\ -]*$ ]] || { echo "AGENTS is not a list of agent names"; return; }
+  [ -z "$VPN" ] || vpn_provider_known "$VPN" || { echo "VPN '$VPN' is not a known provider"; return; }
+  case "$VPN_TYPE" in wireguard|openvpn) ;; *) echo "VPN_TYPE must be wireguard or openvpn"; return ;; esac
+  [[ "$VPN_COUNTRIES" != *[[:cntrl:]]* ]] || { echo "VPN_COUNTRIES contains control characters"; return; }
+  [[ "$WG_ADDRESSES" =~ ^[0-9a-fA-F.:/,]*$ ]] || { echo "WG_ADDRESSES is not a list of addresses"; return; }
+  case "$SECRET_STORE" in ""|secret-tool|keychain|dpapi|passphrase|plain) ;; *) echo "SECRET_STORE is unknown"; return ;; esac
+  for k in $SECRET_KEYS; do
+    is_secret_key "$k" || { echo "SECRET_KEYS has an unknown key '$k'"; return; }
+  done
+}
+
+is_secret_key() { [[ " $SECRET_KEY_NAMES " == *" $1 "* ]]; }
 
 # Loads $NAME's settings (defaults when there is no file). A file that can't be read as
 # settings stops sand: it must never be acted on half-understood.
@@ -148,7 +180,8 @@ load_cfg() {
 
 save_cfg() {
   mkdir -p "$INST_DIR"; chmod 700 "$CONFIG_DIR" "$INST_DIR" 2>/dev/null || true
-  local k v f; f="$(cfg_file)"
+  local k v f bad; f="$(cfg_file)"
+  bad="$(cfg_invalid)"; [ -z "$bad" ] || die "Not saving the settings of '$NAME': $bad"
   { echo "# sand container '$NAME'. Change with: sand setup -n $NAME"
     for k in "${CFG_KEYS[@]}"; do
       v="${!k}"; v="${v//\\/\\\\}"; v="${v//\"/\\\"}"; v="${v//\$/\\\$}"; v="${v//\`/\\\`}"

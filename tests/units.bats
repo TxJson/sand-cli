@@ -57,8 +57,10 @@ setup() { common_setup; }
 }
 
 @test "settings survive quotes, dollars and backticks" {
-  run sand_eval 'NAME=t; load_cfg; AGENTS="a \"b\" \$HOME \`x\`"; save_cfg; AGENTS=; load_cfg; printf "%s" "$AGENTS"'
-  [ "$output" = 'a "b" $HOME `x`' ]
+  run sand_eval 'NAME=t; load_cfg; VPN_COUNTRIES="a \"b\" \$HOME \`x\` \\n"; save_cfg; VPN_COUNTRIES=; load_cfg; printf "%s" "$VPN_COUNTRIES"'
+  [ "$output" = 'a "b" $HOME `x` \n' ]
+  run sand_eval 'NAME=t; load_cfg; AGENTS="a;b"; save_cfg'
+  [ "$status" -ne 0 ]; [[ "$output" == *"Not saving"*AGENTS* ]]
 }
 
 @test "WireGuard keys and addresses are checked and cleaned" {

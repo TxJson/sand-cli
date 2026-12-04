@@ -102,11 +102,19 @@ cmd_setup() {
       warn "Use space-separated N, A-B or host:container entries (e.g. 3000 5173 3100-3110:3000-3010)"
     done
     local ncpu; ncpu="$(docker_cpus)"
-    ui_input "CPU limit (cores, empty = no limit${ncpu:+; Docker has $ncpu})" "$CPUS"; CPUS="$UI_VALUE"
+    while true; do
+      ui_input "CPU limit (cores, empty = no limit${ncpu:+; Docker has $ncpu})" "$CPUS"
+      [[ "$UI_VALUE" =~ ^([0-9]+(\.[0-9]+)?)?$ ]] && { CPUS="$UI_VALUE"; break; }
+      warn "Use a number of cores, e.g. 4 or 1.5"
+    done
     if [ -n "$ncpu" ] && [ -n "$CPUS" ] && awk -v c="$CPUS" -v n="$ncpu" 'BEGIN{exit !(c > n)}'; then
       warn "Docker only has $ncpu CPUs here: the container gets $ncpu (the setting $CPUS applies where there are more)"
     fi
-    ui_input "Memory limit (e.g. 8g, empty = no limit)" "$MEMORY"; MEMORY="$UI_VALUE"
+    while true; do
+      ui_input "Memory limit (e.g. 8g, empty = no limit)" "$MEMORY"
+      [[ "$UI_VALUE" =~ ^([0-9]+(\.[0-9]+)?[bkmgBKMG]?)?$ ]] && { MEMORY="$UI_VALUE"; break; }
+      warn "Use a size such as 8g or 512m"
+    done
 
     ui_input "Copy a project folder into ~/work? (host path, empty = skip)" ""
     project="${UI_VALUE/#\~/$HOME}"

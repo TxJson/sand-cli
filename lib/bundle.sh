@@ -79,6 +79,19 @@ cmd_export() { # [file]
   echo "   On another computer with sand installed: sand import $(basename "$out") [-n new-name]"
 }
 
+# A bundle is a flat tar of known regular files (it may come from anyone): nothing else is unpacked
+BUNDLE_FILES="manifest settings.env home.tar.gz image.tar.gz image.tag secrets.env"
+bundle_members_ok() { # tar file -> 0 if it holds only BUNDLE_FILES (and ./)
+  local m types
+  while IFS= read -r m; do
+    m="${m#./}"
+    [ -z "$m" ] || [[ " $BUNDLE_FILES " == *" $m "* ]] || return 1
+  done < <(tar -tf "$1" 2>/dev/null || echo /invalid)
+  # only regular files and the top directory: no links, devices or other folders
+  types="$(tar -tvf "$1" 2>/dev/null | cut -c1 | sort -u | tr -d '\n')"
+  [[ "$types" =~ ^d?-$|^-d?$ ]]
+}
+
 import_rollback() { # an import failed or was interrupted: remove what it created, so it can be retried
   warn "Import of '$NAME' did not finish: removing what it created"
   docker volume rm "$(vname)" >/dev/null 2>&1 || true
@@ -92,14 +105,19 @@ cmd_import() { # file
   local work; work="$(mktemp -d "$(dirname "$(realpath_f "$file")")/.sand-import.XXXXXX")"
   TMP_DIRS+=("$work")
 
-  if [ "$(head -c 8 "$file")" = "Salted__" ]; then
+  local tarfile="$file"
+  if [ "$(head -c 8 "$file" | tr -d '\0')" = "Salted__" ]; then
     info "Decrypting bundle"
     SAND_PASS="$(ask_passphrase)"; export SAND_PASS
-    openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -pass env:SAND_PASS <"$file" | tar -C "$work" -xf - 2>/dev/null \
+    tarfile="$work/bundle.tar"
+    openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -pass env:SAND_PASS <"$file" >"$tarfile" 2>/dev/null \
       || die "Could not decrypt (wrong passphrase?)"
-  else
-    tar -C "$work" -xf "$file"
   fi
+  bundle_members_ok "$tarfile" || die "Not a sand bundle, or it holds unexpected files: $file"
+  mkdir "$work/b"
+  tar -C "$work/b" -xf "$tarfile" || die "Could not unpack $file"
+  [ "$tarfile" = "$file" ] || rm -f "$tarfile"
+  work="$work/b"
   [ -f "$work/manifest" ] || die "Not a sand bundle: $file"
   local m_name m_inc
   m_name="$(sed -n 's/^name=//p' "$work/manifest")"; m_inc="$(sed -n 's/^includes=//p' "$work/manifest")"
@@ -118,14 +136,22 @@ cmd_import() { # file
   IMPORTING=1
   save_cfg
   if [[ " $m_inc " == *" image "* ]]; then
+    local tag; tag="$(cat "$work/image.tag" 2>/dev/null)"
+    [[ "$tag" =~ ^sand-snap:export-[a-z0-9][a-z0-9_.-]*$ ]] || die "The bundle's system snapshot has an unexpected name: $tag"
+    warn "The system snapshot runs as given: import bundles only from people you trust"
     info "Loading system snapshot"
     docker load -q -i "$work/image.tar.gz" >/dev/null
     IMAGE="sand-snap:$NAME"
-    docker tag "$(cat "$work/image.tag")" "$IMAGE"; docker rmi "$(cat "$work/image.tag")" >/dev/null 2>&1 || true
+    docker tag "$tag" "$IMAGE"; docker rmi "$tag" >/dev/null 2>&1 || true
   fi
   if [[ " $m_inc " == *" vpn "* ]]; then
     local k v l
-    while IFS= read -r l; do k="${l%%=*}" v="${l#*=}"; [ -n "$l" ] && secret_put "$k" "$(b64dec <<<"$v")"; done <"$work/secrets.env"
+    while IFS= read -r l; do
+      [ -n "$l" ] || continue
+      k="${l%%=*}" v="${l#*=}"
+      is_secret_key "$k" || die "The bundle holds an unknown credential '$k': nothing more was imported"
+      secret_put "$k" "$(b64dec <<<"$v")"
+    done <"$work/secrets.env"
     SECRET_STORE="$(choose_secret_backend)"; secrets_commit
     ok "VPN credentials stored in: $(secret_store_label "$SECRET_STORE")"
   fi

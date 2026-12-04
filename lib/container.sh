@@ -72,7 +72,8 @@ firewall() { # mode
     --cap-drop ALL --cap-add NET_ADMIN --cap-add NET_RAW -u root \
     --entrypoint /opt/sand/firewall.sh "$(iname)" "$1" "${vpnarg[@]}" <"$(allowlist_file)" >/dev/null \
     || die "Failed to apply firewall: refusing to leave the container running unprotected"
-  docker exec -u root "$(cname)" sh -c "mkdir -p /run/sand && echo '$1$(use_vpn && echo " · via VPN ($VPN)" || echo " · NO VPN")' > /run/sand/net"
+  local label; label="$1$(use_vpn && echo " · via VPN ($VPN)" || echo " · NO VPN")"
+  docker exec -u root "$(cname)" sh -c 'mkdir -p /run/sand && printf "%s\n" "$1" >/run/sand/net' sh "$label"
 }
 
 dexec() { docker exec -u dev -w /home/dev "$(cname)" "$@"; }

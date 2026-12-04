@@ -157,3 +157,53 @@ make_bundle() { # includes [settings.env content] -> bundle path (home.tar.gz le
   [ "$status" -eq 0 ]; [ -f "$SAND_CONFIG_DIR/instances/copy.env" ]
   ! grep -q "volume rm" "$FAKE_DOCKER_LOG"
 }
+
+@test "settings values are checked, in a bundle and on disk" {
+  for bad in 'NET="wide"' 'GPU="maybe"' 'PORTS="3000;rm"' 'SSH_PORT="99999"' 'CPUS="4 cores"' 'MEMORY="lots"' \
+             'BASE_IMAGE="ubuntu; rm -rf /"' 'FAMILY="../x"' 'AGENTS="claude; reboot"' 'VPN="evilvpn"' \
+             'VPN_TYPE="ipsec"' 'WG_ADDRESSES="1.2.3.4 && x"' 'SECRET_STORE="cloud"' 'SECRET_KEYS="OTHER"'; do
+    run "$REPO_ROOT/bin/sand" import "$(make_bundle settings "$bad")" -n copy
+    [ "$status" -ne 0 ] || { echo "accepted: $bad"; false; }
+    [ ! -e "$SAND_CONFIG_DIR/instances/copy.env" ]
+    make_instance alpha "$bad"
+    run "$REPO_ROOT/bin/sand" up -n alpha
+    [[ "$output" == *"damaged"* ]] || { echo "loaded: $bad"; false; }
+  done
+  make_instance alpha 'VPN="private internet access"' 'CPUS="1.5"' 'MEMORY="512m"' 'SSH_PORT="2222"' 'SSH_ACCESS="yes"'
+  run sand_eval 'NAME=alpha; load_cfg; echo "$VPN|$CPUS"'
+  [ "$output" = "private internet access|1.5" ]
+}
+
+@test "a bundle may hold only its own files" {
+  local b="$BATS_TEST_TMPDIR/evil"; mkdir -p "$b/sub"
+  printf 'version=2\nname=src\nincludes=settings\n' >"$b/manifest"
+  printf 'BASE_IMAGE="ubuntu:26.04"\n' >"$b/settings.env"
+  : >"$b/sub/x"
+  tar -C "$b" -cf "$BATS_TEST_TMPDIR/extra.sand" .
+  run "$REPO_ROOT/bin/sand" import "$BATS_TEST_TMPDIR/extra.sand" -n copy
+  [ "$status" -ne 0 ]; [[ "$output" == *"unexpected files"* ]]
+  rm -rf "$b/sub"; ln -s /etc/passwd "$b/home.tar.gz"
+  tar -C "$b" -cf "$BATS_TEST_TMPDIR/link.sand" .
+  run "$REPO_ROOT/bin/sand" import "$BATS_TEST_TMPDIR/link.sand" -n copy
+  [ "$status" -ne 0 ]; [[ "$output" == *"unexpected files"* ]]
+  rm -f "$b/home.tar.gz"
+  tar -C "$b" -cf "$BATS_TEST_TMPDIR/up.sand" . -P --transform 's#^\./settings.env#../escaped#'
+  run "$REPO_ROOT/bin/sand" import "$BATS_TEST_TMPDIR/up.sand" -n copy
+  [ "$status" -ne 0 ]; [ ! -e "$BATS_TEST_TMPDIR/escaped" ]
+}
+
+@test "a bundle's credentials must be known keys" {
+  local b="$BATS_TEST_TMPDIR/bundle"
+  make_bundle 'settings vpn' 'VPN="mullvad"' >/dev/null
+  printf 'EVIL=eA==\n' >"$b/secrets.env"; tar -C "$b" -cf "$BATS_TEST_TMPDIR/x.sand" .
+  SAND_SECRET_STORE=plain run "$REPO_ROOT/bin/sand" import "$BATS_TEST_TMPDIR/x.sand" -n copy
+  [ "$status" -ne 0 ]; [[ "$output" == *"unknown credential 'EVIL'"* ]]
+  [ ! -e "$SAND_CONFIG_DIR/instances/copy.env" ]
+}
+
+@test "the firewall label is passed as an argument, never into a shell command" {
+  make_instance alpha
+  run sand_eval "NAME=alpha; load_cfg; VPN=\"x'; touch $BATS_TEST_TMPDIR/PWNED; '\"; firewall nolan"
+  [ ! -e "$BATS_TEST_TMPDIR/PWNED" ]
+  grep -q 'sh -c mkdir -p /run/sand && printf "%s\\n" "$1" >/run/sand/net sh nolan' "$FAKE_DOCKER_LOG"
+}

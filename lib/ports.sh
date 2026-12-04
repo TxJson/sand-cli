@@ -27,7 +27,7 @@ ports_taken_elsewhere() { # host ports configured by other containers + listenin
   local n
   for n in $(instances); do
     [ "$n" = "$NAME" ] && continue
-    ( PORTS="" SSH_PORT="" SSH_ACCESS=no
+    ( cfg_defaults; PORTS=""
       parse_cfg "$INST_DIR/$n.env" || exit 0   # a damaged file is reported when that container is used
       host_ports_of "$PORTS"
       [ "$SSH_ACCESS" = yes ] && echo "$SSH_PORT"

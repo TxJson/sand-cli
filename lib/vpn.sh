@@ -10,6 +10,10 @@ VPN_PROVIDERS=(
 )
 VPN_SECRETS_CHANGED=0
 
+vpn_provider_known() { # gluetun provider id -> 0 if setup offers it
+  local p; for p in "${VPN_PROVIDERS[@]}"; do [ -n "$1" ] && [ "${p#*|}" = "$1" ] && return 0; done; return 1
+}
+
 ui_secret() { # prompt -> UI_VALUE (shown as *, so a paste is visible without revealing it)
   local c rest
   UI_VALUE=""; UI_TTY_TOUCHED=1
@@ -78,8 +82,12 @@ enter_vpn_credentials() {
       warn "That doesn't look like a WireGuard key (44 characters of base64 ending in '=')"
     done
     secret_put WIREGUARD_PRIVATE_KEY "$UI_VALUE"
-    ui_input "WireGuard address(es), e.g. 10.64.12.34/32 (empty if your provider doesn't need it)" "$WG_ADDRESSES"
-    WG_ADDRESSES="$(clean_addresses "$UI_VALUE")"
+    while true; do
+      ui_input "WireGuard address(es), e.g. 10.64.12.34/32 (empty if your provider doesn't need it)" "$WG_ADDRESSES"
+      WG_ADDRESSES="$(clean_addresses "$UI_VALUE")"
+      [[ "$WG_ADDRESSES" =~ ^[0-9a-fA-F.:/,]*$ ]] && break
+      warn "Use addresses like 10.64.12.34/32, separated by commas"
+    done
     if [ "$VPN" = airvpn ]; then ui_secret "WireGuard preshared key"; secret_put WIREGUARD_PRESHARED_KEY "$UI_VALUE"; fi
   else
     VPN_TYPE=openvpn
@@ -89,7 +97,7 @@ enter_vpn_credentials() {
     secret_put OPENVPN_PASSWORD "$UI_VALUE"
   fi
   ui_input "Exit country (e.g. Switzerland; empty = any). Pick one where your AI providers work" "$VPN_COUNTRIES"
-  VPN_COUNTRIES="$UI_VALUE"
+  VPN_COUNTRIES="${UI_VALUE//[[:cntrl:]]/}"
 }
 
 save_vpn() { # after save_cfg: store secrets, drop the gateway so it picks them up
