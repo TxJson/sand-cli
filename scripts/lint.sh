@@ -3,8 +3,10 @@
 # container (files go in on stdin, so SELinux hosts need no volume relabelling).
 set -euo pipefail
 cd "$(dirname "$0")/.."
+command -v shellcheck >/dev/null || command -v docker >/dev/null || {
+  echo "✗ needs shellcheck, or Docker to run it in a container. Install shellcheck (dnf: ShellCheck, apt/brew: shellcheck)" >&2; exit 1; }
 
-posix=(image/build/packages.sh image/build/families/*.sh)
+posix=(image/build/packages.sh image/build/families/*.sh lib/sh/*.sh)
 bash_files=(bin/sand lib/*.sh install.sh scripts/*.sh tests/e2e.sh image/build/tools.sh image/build/user.sh
             image/rootfs/opt/sand/firewall.sh image/rootfs/usr/local/bin/*
             .github/actions/install-test/linux.sh tests/bin/docker tests/fwbin/iptables tests/fwbin/getent tests/curlbin/curl)

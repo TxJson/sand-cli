@@ -53,7 +53,7 @@ sand help     # all commands (each has --help)
 ```
 
 - `-n <name>` picks a container (optional when there's only one).
-- `sand cp-in` / `sand cp-out` move files in and out.
+- `sand cp-in` / `sand cp-out` copy files in and out (`~` is the container's home). Before replacing anything that exists they ask: overwrite, keep both, or skip.
 - `sand rebuild` keeps your home volume; `sand wipe` and `sand destroy` delete it.
 
 ## Features

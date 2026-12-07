@@ -6,6 +6,8 @@
 #   scripts/test.sh [bats files...]     (default: all of tests/)
 set -euo pipefail
 cd "$(dirname "$0")/.."
+command -v bats >/dev/null || command -v docker >/dev/null || {
+  echo "✗ needs bats, or Docker to run it in a container. Install bats (dnf: bats, apt/brew: bats)" >&2; exit 1; }
 
 BATS_IMAGE="bats/bats:1.14.0@sha256:5322b877351fda0cc435de8c6116de7d0a2ec79d7c680132a0ef329a633bc66f"
 TEST_IMAGE="sand-cli-test:bats-1.14.0"   # rebuilt when this script's package list changes

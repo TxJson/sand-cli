@@ -1,7 +1,9 @@
 # Everyday commands and help.
 # shellcheck shell=bash
 
-tty_flags() { if is_tty; then echo -it; else echo -i; fi; }
+# Sets TTY_FLAGS rather than printing it: inside $(...) stdout is a pipe, so is_tty would always
+# fail and an interactive shell would start without a terminal (no prompt; looks hung).
+tty_flags() { if is_tty; then TTY_FLAGS=-it; else TTY_FLAGS=-i; fi; }
 
 cmd_up()   { resolve_name; lock_instance; require_cfg; bring_up; finish_up; cmd_ports; }
 cmd_down() {
@@ -13,12 +15,12 @@ cmd_down() {
   if [ $was = 1 ]; then ok "Stopped $(cname)"; else ok "'$NAME' was not running"; fi
 }
 # shell, tui and exec end with the status of what ran inside: that is the user's, not a sand failure
-cmd_shell() { resolve_name; ensure_running; docker exec "$(tty_flags)" -e TERM -e COLORTERM -u dev -w /home/dev/work "$(cname)" bash || exit $?; }
+cmd_shell() { resolve_name; ensure_running; tty_flags; docker exec "$TTY_FLAGS" -e TERM -e COLORTERM -u dev -w /home/dev/work "$(cname)" bash || exit $?; }
 cmd_tui()   { resolve_name; ensure_running; docker exec -it -e TERM -e COLORTERM -u dev -w /home/dev/work "$(cname)" zellij attach --create sand || exit $?; }
 cmd_exec()  {
   [ "${1:-}" = -- ] && shift
   [ $# -gt 0 ] || usage_error "Missing the command to run"
-  resolve_name; ensure_running; docker exec "$(tty_flags)" -u dev -w /home/dev/work "$(cname)" "$@" || exit $?
+  resolve_name; ensure_running; tty_flags; docker exec "$TTY_FLAGS" -u dev -w /home/dev/work "$(cname)" "$@" || exit $?
 }
 
 cmd_ports() {
@@ -93,28 +95,6 @@ cmd_list() { # [--json | -q]
     for i in 0 1 2 3 4 5; do printf '%-*s  ' "${width[i]}" "${col[i]:-}"; done
     printf '%s\n' "${col[6]:-}"
   done
-}
-
-cp_in() { # src dest(relative to ~)
-  local src="${1/#\~/$HOME}" dest="${2:-work}" base
-  [ -e "$src" ] || die "No such file: $src"
-  local real; real="$(realpath_f "$src")"; base="$(basename "$real")"
-  dexec mkdir -p "/home/dev/$dest"
-  docker cp "$real" "$(cname):/home/dev/$dest/" >/dev/null
-  docker exec -u root "$(cname)" chown -R dev:dev "/home/dev/$dest/$base"
-  ok "Copied $src → ~/$dest/$base"
-}
-cmd_cp_in() {
-  positional 1 2 "$@"
-  local src="${ARGS[0]/#\~/$HOME}"
-  [ -e "$src" ] || die "No such file or folder: $src"   # before starting anything
-  resolve_name; ensure_running; cp_in "$src" "${ARGS[1]:-work}"
-}
-cmd_cp_out() {
-  positional 1 2 "$@"
-  resolve_name; ensure_running
-  local src="${ARGS[0]}" dest="${ARGS[1]:-.}"; [[ "$src" = /* ]] || src="/home/dev/$src"
-  docker cp "$(cname):$src" "$dest"; ok "Copied $src → $dest"
 }
 
 cmd_firewall() { resolve_name; lock_instance; require_cfg; running || die "Container is not running"; finish_up; }

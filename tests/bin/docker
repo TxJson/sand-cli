@@ -12,6 +12,30 @@ if [ -n "${FAKE_DOCKER_RUNNING:-}" ]; then
     "image inspect") echo "sha256:fakeimage"; exit 0 ;;
   esac
 fi
+# FAKE_DOCKER_ROOT: a folder standing in for the container's filesystem. docker cp copies to and
+# from it, and docker exec runs the command on the host with its absolute paths moved under it
+# (chown is skipped: the tests can't chown to dev)
+if [ -n "${FAKE_DOCKER_ROOT:-}" ]; then
+  R="$FAKE_DOCKER_ROOT"
+  case "$1" in
+    cp)
+      src="$2" dst="$3"
+      [[ "$src" == [!/]*:/* ]] && src="$R/${src#*:/}"
+      [[ "$dst" == [!/]*:/* ]] && dst="$R/${dst#*:/}"
+      exec cp -R -P "$src" "$dst" ;;
+    exec)
+      shift; wd=""
+      while [[ "${1:-}" == -* ]]; do
+        case "$1" in -u|-w|-e) [ "$1" = -w ] && wd="$2"; shift 2 ;; *) shift ;; esac
+      done
+      shift   # the container
+      [ "$1" = chown ] && exit 0
+      args=(); for a in "$@"; do if [[ "$a" == /* ]]; then args+=("$R$a"); else args+=("$a"); fi; done
+      [ -z "$wd" ] || cd "$R$wd" || exit
+      set -o pipefail
+      "${args[@]}" | sed "s#$R##g"; exit ;;
+  esac
+fi
 case "$1 ${2:-}" in
   "info --format") echo "${FAKE_NCPU:-}" ;;
   "info "*) echo '{}' ;;

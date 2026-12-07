@@ -14,12 +14,16 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 UP, DOWN, ENTER = b"\x1b[A", b"\x1b[B", b"\r"
 
 
-def drive(script, keys, settle=0.4):
-    """Run a bash snippet (with lib/ui.sh loaded) in a pty, send keys, return its text output."""
+def run_in_pty(argv, keys, env=None, settle=0.4, timeout=10.0):
+    """Run argv in a pseudo-terminal, send keys, and return (exit code, text output).
+
+    Waits `settle` seconds before each key so menus have drawn, then reads until the child
+    closes the terminal and has exited (up to `timeout`), not for a fixed time: a slow machine
+    gets the whole output and a real exit code instead of a cut-off one."""
     pid, fd = pty.fork()
     if pid == 0:
         os.chdir(ROOT)
-        os.execvp("bash", ["bash", "-c", "set -euo pipefail; . lib/ui.sh; " + script])
+        os.execvpe(argv[0], argv, env if env is not None else os.environ)
     out = b""
 
     def read(wait):
@@ -28,16 +32,36 @@ def drive(script, keys, settle=0.4):
         while time.time() < end:
             if select.select([fd], [], [], 0.05)[0]:
                 try:
-                    out += os.read(fd, 65536)
-                except OSError:
-                    return
+                    data = os.read(fd, 65536)
+                except OSError:  # EIO: the child closed the terminal
+                    return False
+                if not data:
+                    return False
+                out += data
+        return True
 
     for k in keys:
         read(settle)
         os.write(fd, k)
-    read(1.0)
-    os.waitpid(pid, 0)
-    return re.sub(r"\x1b\[[0-9;?]*[A-Za-z]", "", out.decode(errors="replace"))
+    read(timeout)
+    end = time.time() + timeout
+    while True:
+        done, status = os.waitpid(pid, os.WNOHANG)
+        if done:
+            break
+        if time.time() > end:
+            os.kill(pid, 9)
+            os.waitpid(pid, 0)
+            raise AssertionError("timed out; output so far:\n" + out.decode(errors="replace"))
+        time.sleep(0.05)
+    os.close(fd)
+    text = re.sub(r"\x1b\[[0-9;?]*[A-Za-z]", "", out.decode(errors="replace"))
+    return os.waitstatus_to_exitcode(status), text
+
+
+def drive(script, keys, settle=0.4):
+    """Run a bash snippet (with lib/ui.sh loaded) in a pty, send keys, return its text output."""
+    return run_in_pty(["bash", "-c", "set -euo pipefail; . lib/ui.sh; " + script], keys, settle=settle)[1]
 
 
 def result(text):
@@ -90,10 +114,6 @@ class InputTests(unittest.TestCase):
         self.assertIn("RESULT no", drive('ui_confirm "Go?" y || echo "RESULT no"', [b"n\r"]))
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class SecretTests(unittest.TestCase):
     KEY = b"yAnz5TF+lXXJte14tji3zlMNq+hd2rYUIgJBgB3fBmk="
 
@@ -113,31 +133,71 @@ class SecretTests(unittest.TestCase):
         self.assertEqual(result(out), "ok")
 
 
-def drive_sand(args, keys, tmp, settle=0.6):
-    """Run bin/sand in a pty with a throwaway HOME and config, the fake docker, and send keys."""
-    pid, fd = pty.fork()
-    if pid == 0:
-        env = dict(os.environ, HOME=tmp, SAND_CONFIG_DIR=os.path.join(tmp, "config"), NO_COLOR="1",
-                   PATH=os.path.join(ROOT, "tests", "bin") + os.pathsep + os.environ["PATH"])
-        os.execvpe(os.path.join(ROOT, "bin", "sand"), ["sand"] + args, env)
-    out = b""
+def sand_env(tmp, **extra):
+    """A throwaway HOME and config, and the fake docker first on PATH."""
+    return dict(os.environ, HOME=tmp, SAND_CONFIG_DIR=os.path.join(tmp, "config"), NO_COLOR="1",
+                PATH=os.path.join(ROOT, "tests", "bin") + os.pathsep + os.environ["PATH"], **extra)
 
-    def read(wait):
-        nonlocal out
-        end = time.time() + wait
-        while time.time() < end:
-            if select.select([fd], [], [], 0.05)[0]:
-                try:
-                    out += os.read(fd, 65536)
-                except OSError:
-                    return
 
-    for k in keys:
-        read(settle)
-        os.write(fd, k)
-    read(1.0)
-    _, status = os.waitpid(pid, 0)
-    return os.waitstatus_to_exitcode(status), out.decode(errors="replace")
+def drive_sand(args, keys, tmp, settle=0.6, **env):
+    """Run bin/sand in a pty with sand_env, send keys, return (exit code, text output)."""
+    return run_in_pty([os.path.join(ROOT, "bin", "sand")] + args, keys, sand_env(tmp, **env), settle=settle)
+
+
+def make_instance(tmp, name):
+    os.makedirs(os.path.join(tmp, "config", "instances"), exist_ok=True)
+    with open(os.path.join(tmp, "config", "instances", name + ".env"), "w") as f:
+        f.write('BASE_IMAGE="ubuntu:26.04"\nFAMILY="apt"\nPORTS="3000"\n')
+
+
+class TerminalTests(unittest.TestCase):
+    """On a terminal, shell and exec must give docker one (-t): without it bash shows no prompt
+    and looks hung. tty_flags once ran inside $(...), where stdout is a pipe, so it never did."""
+
+    def docker_execs(self, args):
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            make_instance(tmp, "alpha")
+            log = os.path.join(tmp, "docker.log")
+            code, out = drive_sand(args, [], tmp, FAKE_DOCKER_RUNNING="1", FAKE_DOCKER_LOG=log)
+            self.assertEqual(code, 0, out)
+            with open(log) as f:
+                return [l for l in f.read().splitlines() if " sand-alpha " in l and "/home/dev/work" in l]
+
+    def test_shell_gets_a_terminal(self):
+        execs = self.docker_execs(["shell", "-n", "alpha"])
+        self.assertTrue(execs and all(l.startswith("docker exec -it ") for l in execs), execs)
+
+    def test_exec_gets_a_terminal(self):
+        execs = self.docker_execs(["exec", "-n", "alpha", "--", "true"])
+        self.assertTrue(execs and all(l.startswith("docker exec -it ") for l in execs), execs)
+
+
+class CopyTests(unittest.TestCase):
+    """cp-in asks about each file the container already has, with a box to answer for all."""
+
+    def test_overwrite_for_all_after_merging_the_folder(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            make_instance(tmp, "alpha")
+            ctr, src = os.path.join(tmp, "ctr"), os.path.join(tmp, "src", "proj")
+            os.makedirs(os.path.join(ctr, "run", "sand"))
+            open(os.path.join(ctr, "run", "sand", "net"), "w").close()
+            for root, text in ((os.path.join(ctr, "home", "dev", "work", "proj"), "old"), (src, "new")):
+                os.makedirs(root)
+                for name in ("a.txt", "b.txt"):
+                    with open(os.path.join(root, name), "w") as f:
+                        f.write(text)
+            # folder: enter = merge; a.txt: up to Overwrite, space ticks "all", enter; b.txt: not asked
+            code, out = drive_sand(["cp-in", src, "-n", "alpha"], [ENTER, UP + b" ", ENTER], tmp,
+                                   FAKE_DOCKER_RUNNING="1", FAKE_DOCKER_ROOT=ctr)
+            self.assertEqual(code, 0, out)
+            self.assertIn("Folder ~/work/proj already exists", out)
+            self.assertEqual(out.count("already exists, with different content"), 1, out)
+            self.assertIn("2 overwritten", out)
+            for name in ("a.txt", "b.txt"):
+                with open(os.path.join(ctr, "home", "dev", "work", "proj", name)) as f:
+                    self.assertEqual(f.read(), "new")
 
 
 class ConfirmTests(unittest.TestCase):
@@ -152,3 +212,7 @@ class ConfirmTests(unittest.TestCase):
             self.assertIn("Type 'purge'", out)
             self.assertIn("Aborted", out)
             self.assertTrue(os.path.exists(os.path.join(tmp, "config", "instances", "keep.env")))
+
+
+if __name__ == "__main__":
+    unittest.main()
