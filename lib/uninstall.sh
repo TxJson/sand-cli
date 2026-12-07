@@ -26,7 +26,7 @@ purge_everything() { # every container, its volume/network/gateway, settings, se
 }
 
 help_uninstall() {
-  echo "Removes sand-cli the way it was installed (installer, package manager, Homebrew or git clone)."
+  echo "Removes sand-cli the way it was installed (installer, package manager or git clone)."
   echo "Containers, their home volumes and settings are kept unless you pass --purge, which deletes"
   echo "every sand container, volume, network, image, stored VPN credential and ssh entry as well."
 }
@@ -48,7 +48,7 @@ cmd_uninstall() { # [--purge] [-y|--yes]
   if [ ! -f "$ROOT/.install-info" ]; then method=checkout; fi
   case "$method" in
     checkout) what="the 'sand' link to your checkout $ROOT (the checkout itself is kept)" ;;
-    rpm|deb|arch|brew) what="the sand-cli package ($method)" ;;
+    rpm|deb|arch) what="the sand-cli package ($method)" ;;
     *) what="sand-cli from $ROOT" ;;
   esac
   keep="Your containers, their home volumes and settings are kept."
@@ -77,7 +77,6 @@ cmd_uninstall() { # [--purge] [-y|--yes]
     rpm)  if command -v dnf >/dev/null; then sudo dnf remove sand-cli; else sudo rpm -e sand-cli; fi ;;
     deb)  sudo apt-get remove sand-cli ;;
     arch) sudo pacman -R sand-cli ;;
-    brew) brew uninstall sand-cli ;;
     *)    SAND_INSTALL_DIR="$ROOT" SAND_BIN_DIR="$(bin_link_dir)" bash "$ROOT/install.sh" --uninstall ;;
   esac || die "Uninstall failed"
   if [ -n "${WSL_DISTRO_NAME:-}" ]; then

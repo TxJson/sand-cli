@@ -55,13 +55,13 @@ jobs:
         with: { name: dist-unsigned, path: dist/, if-no-files-found: error }
 
   install:
-    # Install on Linux (rpm, deb, pacman, install.sh), macOS (Homebrew) and Windows (install.ps1)
+    # Install on Linux (rpm, deb, pacman, install.sh) and Windows (install.ps1)
     needs: dist
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
+        os: [ubuntu-latest, windows-latest]
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4

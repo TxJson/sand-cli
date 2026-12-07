@@ -6,7 +6,7 @@
 
 _ui_c() { [ -n "${NO_COLOR:-}" ] || printf '\e[%sm' "$1"; }   # colour on the terminal, unless NO_COLOR
 # Restore the cursor and echo only if a widget changed them: touching the terminal otherwise
-# can stop a process that isn't in the foreground (SIGTTOU), e.g. `sand version` under brew test
+# can stop a process that isn't in the foreground (SIGTTOU), e.g. `sand version` run in the background
 UI_TTY_TOUCHED=0
 _ui_cursor_on() {
   [ "$UI_TTY_TOUCHED" = 1 ] || return 0

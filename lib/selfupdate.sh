@@ -1,7 +1,7 @@
 # `sand self-update`: update sand-cli the same way it was installed.
 # shellcheck shell=bash
 
-install_method() { # git | tarball | main | local | rpm | deb | arch | brew | unknown
+install_method() { # git | tarball | main | local | rpm | deb | arch | unknown
   if [ -e "$ROOT/.git" ]; then echo git; return; fi   # -e: a worktree has a .git file
   local m; m="$(sed -n 's/^method=//p' "$ROOT/.install-info" 2>/dev/null)"
   echo "${m:-unknown}"
@@ -43,7 +43,6 @@ cmd_self_update() { # [version] [--force]
       if [ "${tag#v}" = "$SAND_VERSION" ] && [ ${#force[@]} -eq 0 ]; then ok "Already up to date ($tag)"; return; fi
       update_package "$method" "$tag"
       ;;
-    brew) die "Installed with Homebrew: run 'brew upgrade sand-cli'" ;;
   esac
   if [ "$(image_fingerprint)" != "$before" ]; then
     warn "The container image recipe changed. Run 'sand rebuild -n <name>' for each container to use it (home is kept)."

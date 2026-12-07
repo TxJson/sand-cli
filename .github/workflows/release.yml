@@ -119,7 +119,7 @@ jobs:
           fpr="$(gpg --with-colons --list-secret-keys | awk -F: '$1=="fpr"{print $10;exit}')"
           echo "allow-loopback-pinentry" >>"$GNUPGHOME/gpg-agent.conf"; gpgconf --reload gpg-agent
           # GitHub's own Actions bot. A made-up <name>@users.noreply.github.com address belongs to the
-          # GitHub account <name>: release@... credited the tag and formula commits to a stranger.
+          # GitHub account <name>: release@... credited the tag to a stranger.
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git config user.signingkey "$fpr"
@@ -141,10 +141,3 @@ jobs:
         run: |
           v="${{ needs.version.outputs.version }}"
           gh release create "v$v" --verify-tag --title "sand-cli v$v" --notes-file "$RUNNER_TEMP/notes.md" dist/*
-      - name: Update the Homebrew formula on main
-        continue-on-error: true   # e.g. branch protection: then commit Formula/sand-cli.rb by hand
-        run: |
-          git fetch origin main && git checkout -B main origin/main
-          mkdir -p Formula && cp dist/sand-cli.rb Formula/sand-cli.rb
-          git add Formula/sand-cli.rb
-          git -c commit.gpgsign=false commit -m "Homebrew formula for v${{ needs.version.outputs.version }}" && git push origin main

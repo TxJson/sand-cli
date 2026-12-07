@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 # Build every installer from the release tarball in dist/ (run scripts/dist.sh first):
 #   sand-cli-V-1.noarch.rpm, sand-cli_V_all.deb, sand-cli-V-1-any.pkg.tar.zst   (nFPM)
-#   sand-cli.rb                       Homebrew formula pointing at the release tarball
 #   install.ps1, sand-cli-V-windows.zip   Windows installer (runs sand inside WSL2)
 # Signing: set SAND_SIGNING_KEY to an armored private key file (and NFPM_PASSPHRASE) to sign
 # the rpm and deb. Without it the packages are built unsigned (fine for local tests).
@@ -44,12 +43,6 @@ nfpm() { # packager target
 nfpm rpm "sand-cli-$version-1.noarch.rpm"
 nfpm deb "sand-cli_${version}_all.deb"
 nfpm archlinux "sand-cli-$version-1-any.pkg.tar.zst"
-
-# Homebrew formula
-sha="$(sha256sum "$tarball" | cut -d' ' -f1)"
-sed -e "s#@REPO@#$repo#g" -e "s#@URL@#https://github.com/$repo/releases/download/$tag/sand-cli-$version.tar.gz#" \
-    -e "s#@SHA256@#$sha#" -e "s#@VERSION@#$version#" packaging/homebrew/sand-cli.rb.in >"$out/sand-cli.rb"
-echo "✓ sand-cli.rb"
 
 # Windows: installer + zip with the icon
 sed -e "s#@TAG@#$tag#" -e "s#@REPO@#$repo#" packaging/windows/install.ps1 >"$out/install.ps1"

@@ -49,7 +49,7 @@ e2e: ## build, create, check network rules, destroy   OS=<distro id or image> (d
 dist: ## tarball + installer (with release key) + SHA256SUMS into dist/
 	@scripts/dist.sh
 
-packages: ## rpm, deb, Arch, Homebrew formula and Windows installer into dist/ (after make dist)
+packages: ## rpm, deb, Arch and Windows installer into dist/ (after make dist)
 	@scripts/packages.sh
 
 release-key: ## create the release signing key once (public half to keys/), or RENEW=1 to extend it
