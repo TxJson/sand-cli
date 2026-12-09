@@ -5,7 +5,7 @@ SHELL := /bin/bash
 VERSION := $(shell cat VERSION 2>/dev/null || echo 0.0.0-dev)
 BIN_DIR ?= $(HOME)/.local/bin
 
-.PHONY: help dev-install dev-uninstall icons lint test check build go-check test-bin images e2e dist version bump clean packages release-key
+.PHONY: help dev-install dev-uninstall icons lint test check images e2e dist version bump clean packages release-key
 
 help: ## show this help
 	@c=$$([ -t 1 ] && [ -z "$$NO_COLOR" ] && echo 1 || echo 0); awk -v c=$$c 'BEGIN {FS = ":.*## "; c = c + 0} \
@@ -14,13 +14,13 @@ help: ## show this help
 	| { printf 'sand-cli development  (v%s)     usage: make <target> [VAR=value]\n' "$(VERSION)"; cat; }
 
 ##@ Setup
-dev-install: build ## link ~/.local/bin/sand to this checkout's Go binary (it runs bin/sand: bash edits apply at once)   BIN_DIR=dir
+dev-install: build ## link ~/.local/bin/sand to this checkout's build/sand   BIN_DIR=dir
 	@mkdir -p "$(BIN_DIR)" && ln -sfn "$(CURDIR)/build/sand" "$(BIN_DIR)/sand"
 	@echo "linked $(BIN_DIR)/sand -> $(CURDIR)/build/sand"
 	@case ":$$PATH:" in *":$(BIN_DIR):"*) ;; *) echo "! $(BIN_DIR) is not on your PATH";; esac
 
 dev-uninstall: ## remove that link
-	@l="$$(readlink "$(BIN_DIR)/sand")"; [ "$$l" = "$(CURDIR)/build/sand" ] || [ "$$l" = "$(CURDIR)/bin/sand" ] && rm -f "$(BIN_DIR)/sand" && echo "removed $(BIN_DIR)/sand" || echo "$(BIN_DIR)/sand is not a link to this checkout"
+	@[ "$$(readlink "$(BIN_DIR)/sand")" = "$(CURDIR)/build/sand" ] && rm -f "$(BIN_DIR)/sand" && echo "removed $(BIN_DIR)/sand" || echo "$(BIN_DIR)/sand is not a link to this checkout"
 
 ##@ Assets
 icons: ## regenerate icon sizes and sand.ico from assets/sand-512.png (needs ImageMagick)
@@ -38,8 +38,11 @@ test: ## unit, installer and terminal UI tests (bats + python)
 check: lint test go-check ## everything CI runs except the image builds
 
 ##@ Go CLI (migration, issue #8)
+.PHONY: build go-check test-bin
+
 build: ## build the Go binary into build/sand (for now it hands every command to bin/sand)
-	@CGO_ENABLED=0 go build -trimpath -o build/sand ./cmd/sand && echo "built build/sand"
+	@CGO_ENABLED=0 go build -trimpath -o build/sand ./cmd/sand
+	@echo "built build/sand"
 
 go-check: ## go vet, go test, golangci-lint, and the driver and import boundary checks
 	@scripts/go-checks.sh

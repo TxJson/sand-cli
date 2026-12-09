@@ -10,11 +10,11 @@ import (
 )
 
 var bashPathsNextToBinary = []string{
-	"../libexec/sand", // release install, once the Go binary takes bin/sand's place (#16)
-	"../bin/sand",     // checkout, binary in build/
+	"../libexec/sand", // release install
+	"../bin/sand",     // checkout, with the binary in build/
 }
 
-// Exec rather than a child process, so bash keeps the terminal, the environment and its exit status.
+// Exec, not a child process, so bash keeps the terminal, the environment and its exit status.
 func ExecBash(args []string) error {
 	exe, err := os.Executable()
 	if err != nil {
@@ -53,6 +53,9 @@ func findBash(exe string) (string, error) {
 		}
 	}
 
-	return "", fmt.Errorf("sand: the bundled bash version is missing (looked for %v next to %s): reinstall sand",
-		bashPathsNextToBinary, exe)
+	return "", fmt.Errorf(
+		"sand: the bundled bash version is missing (looked for %v next to %s): reinstall sand",
+		bashPathsNextToBinary,
+		exe,
+	)
 }

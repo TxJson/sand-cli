@@ -7,8 +7,9 @@ fail() {
   exit 1
 }
 
+golangci_lint_package="github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.13.2"
 if ! command -v golangci-lint >/dev/null; then
-  fail "needs golangci-lint v2: go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.13.2"
+  fail "needs golangci-lint v2: go install $golangci_lint_package"
 fi
 
 go vet ./...
@@ -22,7 +23,12 @@ for os in darwin windows; do
 done
 
 module="$(go list -m)"
-drivers_in_binary="$(GOOS=linux go list -deps ./cmd/sand | grep "^$module/internal/drivers/" | sort | xargs)"
+drivers_in_binary="$(
+  GOOS=linux go list -deps ./cmd/sand |
+    grep "^$module/internal/drivers/" |
+    sort |
+    xargs
+)"
 expected="$module/internal/drivers/linux $module/internal/drivers/posix"
 
 if [ "$drivers_in_binary" != "$expected" ]; then
