@@ -1,7 +1,7 @@
 #!/bin/sh
 # Install system packages for one distro family. POSIX sh on purpose: some base images
-# (Alpine) have no bash until this script installs it.
-#   packages.sh <family>     family = apt | dnf | pacman | apk | byo | <your own>
+# have no bash until this script installs it.
+#   packages.sh <family>     family = apt | dnf | pacman | byo | <your own>
 # Each family file in families/ (built in, or yours from ~/.config/sand/families) sets
 #   REQUIRED  packages sand cannot work without (the build fails if one is missing)
 #   OPTIONAL  nice-to-have packages (missing ones are skipped with a warning)

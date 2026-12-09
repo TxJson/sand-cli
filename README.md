@@ -58,7 +58,7 @@ sand help     # all commands (each has --help)
 
 ## Features
 
-- **Distros:** Ubuntu, Debian, Fedora, Rocky, Alma, Arch, Alpine (experimental) or any Docker image
+- **Distros:** Ubuntu, Debian, Fedora, Rocky, Alma, Arch or any Docker image
 - **Tools:** git, gh, mise (node, python, uv), ripgrep, fzf, neovim, tmux, zellij
 - **Firewall modes:** `nolan` (default), `strict` ([allowlist](config/allowlist.txt)) or `open`
 - **Hardening:** no Docker socket, dropped capabilities, resource limits

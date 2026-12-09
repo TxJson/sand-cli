@@ -78,9 +78,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        distro: [ubuntu, debian, fedora, rocky, alma, arch, alpine]
-    # Alpine is experimental: report, but don't block
-    continue-on-error: ${{ matrix.distro == 'alpine' }}
+        distro: [ubuntu, debian, fedora, rocky, alma, arch]
     steps:
       - uses: actions/checkout@v4
       - name: Build image

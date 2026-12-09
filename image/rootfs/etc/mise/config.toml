@@ -3,8 +3,3 @@
 node = "lts"
 python = "3.12"
 uv = "latest"
-
-[settings]
-# Use prebuilt binaries (musl builds on Alpine) instead of compiling from source, which fails
-# for node on Alpine. The default everywhere except Alpine.
-all_compile = false

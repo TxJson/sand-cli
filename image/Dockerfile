@@ -1,5 +1,5 @@
 # One parameterised Dockerfile for every base image. Built by `sand build` with:
-#   --build-arg BASE_IMAGE=<any image> --build-arg FAMILY=<apt|dnf|pacman|apk|byo|...>
+#   --build-arg BASE_IMAGE=<any image> --build-arg FAMILY=<apt|dnf|pacman|byo|...>
 #   --build-context families=<dir>   your own family scripts (~/.config/sand/families), may be empty
 ARG BASE_IMAGE=ubuntu:26.04
 FROM ${BASE_IMAGE}

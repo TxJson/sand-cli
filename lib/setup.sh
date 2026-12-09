@@ -152,7 +152,6 @@ ask_agents() {
     labels+=("$(printf '%-9s %s' "${names[i]}" "${descs[i]}")")
     if [[ " $AGENTS " == *" ${names[i]} "* ]]; then pre+=(1); else pre+=(0); fi
   done
-  [ "$FAMILY" != apk ] || warn "Alpine is experimental: agents that ship glibc-only programs may not run."
   ui_multi "AI agents to install (unticking removes an installed agent)" "${pre[*]}" "${labels[@]}"
   AGENTS=""
   for i in "${!names[@]}"; do

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # End-to-end check for one distro: build, create a container without VPN, check the network
 # rules, destroy it. Needs Docker with working container networking (CI runners have it).
-#   tests/e2e.sh <distro id | image>     e.g. tests/e2e.sh fedora, tests/e2e.sh alpine:3.24
+#   tests/e2e.sh <distro id | image>     e.g. tests/e2e.sh fedora, tests/e2e.sh debian:bookworm
 set -euo pipefail
 cd "$(dirname "$0")/.."
 target="${1:?usage: tests/e2e.sh <distro id | image>}"

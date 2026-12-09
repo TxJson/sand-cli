@@ -8,7 +8,7 @@ setup() { common_setup; }
   run sand_eval 'printf "ID=\"almalinux\"\nID_LIKE=\"rhel centos fedora\"\n" | family_from_os_release'; [ "$output" = dnf ]
   run sand_eval 'printf "ID=fedora\n" | family_from_os_release'; [ "$output" = dnf ]
   run sand_eval 'printf "ID=manjaro\nID_LIKE=arch\n" | family_from_os_release'; [ "$output" = pacman ]
-  run sand_eval 'printf "ID=alpine\n" | family_from_os_release'; [ "$output" = apk ]
+  run sand_eval 'printf "ID=alpine\n" | family_from_os_release'; [ "$output" = byo ]
   run sand_eval 'printf "ID=nixos\n" | family_from_os_release'; [ "$output" = byo ]
   run sand_eval 'printf "" | family_from_os_release'; [ "$output" = byo ]
 }

@@ -31,7 +31,6 @@ family_from_os_release() { # stdin: /etc/os-release -> family name, or "byo" whe
       debian|ubuntu) echo apt; return ;;
       fedora|rhel|centos) echo dnf; return ;;
       arch|archlinux) echo pacman; return ;;
-      alpine) echo apk; return ;;
     esac
   done
   echo byo
