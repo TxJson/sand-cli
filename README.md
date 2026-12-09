@@ -9,7 +9,7 @@
 </p>
 
 > [!WARNING]
-> **Entirely experimental.** Sand CLI is entirely experimental: expect bugs, missing
+> Sand CLI is entirely experimental: expect bugs, missing
 > features and breaking changes between releases. Don't rely on it as your only security boundary.
 
 > [!NOTE]
