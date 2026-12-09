@@ -39,6 +39,26 @@ jobs:
       - name: Unit, installer and terminal UI tests
         run: make test
 
+  go:
+    # The Go CLI (migration, issue #8). Runs for releases too, so a release dry run builds the binaries.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with: { go-version-file: go.mod }
+      - name: Install golangci-lint and bats
+        run: |
+          go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.13.2
+          sudo apt-get update -q && sudo apt-get install -yq bats
+      - name: vet, tests, lint, OS-neutral core, one driver per binary
+        run: make go-check
+      - name: cli.bats against the Go binary
+        run: make build && SAND_BIN=build/sand bats tests/cli.bats
+      - name: Static release binaries (not published yet)
+        run: scripts/go-build.sh
+      - uses: actions/upload-artifact@v4
+        with: { name: go-binaries, path: dist/go/, if-no-files-found: error }
+
   dist:
     # The release files and packages, unsigned, for the install tests below
     needs: [lint, test]
