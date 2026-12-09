@@ -110,3 +110,7 @@ source, which failed. An Alpine image still works through "Other image…".
 - `make dev-install` links `sand` to your checkout
 - `make` lists targets (test, lint, images, release)
 - Code lives in `bin/sand` and `lib/` (bash 4+); the container image is in `image/`
+
+## License
+
+Apache License 2.0: see [LICENSE](LICENSE) and [NOTICE](NOTICE).

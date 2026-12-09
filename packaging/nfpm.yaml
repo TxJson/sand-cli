@@ -15,6 +15,7 @@ description: |
   egress firewall, editor access over SSH, and any Linux base image.
 vendor: TxJson
 homepage: https://github.com/TxJson/sand-cli
+license: Apache-2.0
 
 contents:
   - src: ${SAND_TREE}/

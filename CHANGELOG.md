@@ -1,5 +1,6 @@
 ## Unreleased
 
+- sand-cli is now licensed under the Apache License 2.0 (`LICENSE`, `NOTICE`). Releases before this had no license.
 - Alpine is no longer offered by `sand setup` or tested: mise compiles Node from source whenever the musl build lags a release, which fails. An Alpine image now goes through "bring your own" like any other unknown distro.
 - `sand shell` no longer hangs without a prompt, and `sand exec` gets a terminal when run from one: both passed `-i` instead of `-it` to `docker exec`, because the terminal check ran inside `$(...)`.
 - `sand cp-in` and `cp-out` ask before touching anything the destination already has: overwrite, keep both (the new one becomes `name-1.ext`, `name-2.ext`...) or skip, with a box to do the same for all. Existing folders can be merged, kept both or skipped; identical files are left alone. Without a terminal, `--overwrite`, `--rename` or `--skip` decide, and with none of them nothing is copied.

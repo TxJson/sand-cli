@@ -8,6 +8,7 @@ class SandCli < Formula
   url "https://github.com/TxJson/sand-cli/releases/download/v0.3.0/sand-cli-0.3.0.tar.gz"
   sha256 "a741f98fc5e8fdfde8ac6cc6b001a14f8d536e96a1b7d01ffc0c36edbf4149d9"
   version "0.3.0"
+  license "Apache-2.0"
 
   depends_on "bash"      # sand needs bash 4+; macOS ships 3.2
   depends_on "openssl@3" # VPN credential and bundle encryption (macOS's LibreSSL lacks some options)
