@@ -5,6 +5,7 @@
 - `sand shell` no longer hangs without a prompt, and `sand exec` gets a terminal when run from one: both passed `-i` instead of `-it` to `docker exec`, because the terminal check ran inside `$(...)`.
 - `sand cp-in` and `cp-out` ask before touching anything the destination already has: overwrite, keep both (the new one becomes `name-1.ext`, `name-2.ext`...) or skip, with a box to do the same for all. Existing folders can be merged, kept both or skipped; identical files are left alone. Without a terminal, `--overwrite`, `--rename` or `--skip` decide, and with none of them nothing is copied.
 - `sand cp-in SRC ~/work` copies to `~/work` in the container. The shell had already turned `~/work` into the host's home path, which ended up as `/home/dev/home/<you>/work`. `cp-out` reads its source the same way.
+- `sand import` says "wrong passphrase" for every wrong passphrase. About 1 in 256 got past the decryption check and was reported as "Not a sand bundle" instead. Nothing was imported either way.
 
 ## v0.3.0 (unreleased)
 

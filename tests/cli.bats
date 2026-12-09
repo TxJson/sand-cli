@@ -339,6 +339,23 @@ last_firewall() { grep -o 'firewall.sh [^ ]* [a-z]*' "$FAKE_DOCKER_LOG" | tail -
   [ "$status" -ne 0 ]; [[ "$output" == *"passphrase"* ]]
 }
 
+@test "a wrong passphrase that gets past openssl's padding check still says wrong passphrase" {
+  cd "$BATS_TEST_TMPDIR"
+  {
+    printf 'Salted__\x01\x23\x45\x67\x89\xab\xcd\xef'
+    printf 'not a bundle\n' |
+      openssl enc -aes-256-cbc -pbkdf2 -iter 600000 -S 0123456789abcdef -pass pass:correct-horse
+  } >box.sand.enc
+
+  # with this salt, "wrong-406" decrypts without an openssl error, into garbage
+  echo wrong-406 >pass
+  run "$REPO_ROOT/bin/sand" import box.sand.enc -n copy --passphrase-file pass </dev/null
+
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"wrong passphrase"* ]]
+  [ ! -e "$SAND_CONFIG_DIR/instances/copy.env" ]
+}
+
 @test "no colour codes unless on a terminal, and data alone on stdout" {
   unset NO_COLOR
   make_instance alpha 'PORTS="3000 3100:4000"'
