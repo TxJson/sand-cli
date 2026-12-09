@@ -2,7 +2,7 @@
   <img src="assets/sand-128.png" width="112" alt="">
 </p>
 
-<h1 align="center">sand CLI</h1>
+<h1 align="center">Sand CLI</h1>
 
 <p align="center">
   Sandboxed Docker containers for AI coding agents, one per project.
