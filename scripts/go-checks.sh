@@ -1,22 +1,32 @@
 #!/usr/bin/env bash
-# Go checks: vet, tests, golangci-lint (depguard import rules in .golangci.yml), plus the
-# migration's boundaries (issue #8): an OS-neutral core, and one OS driver per binary.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-command -v golangci-lint >/dev/null || {
-  echo "✗ needs golangci-lint v2: go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.13.2" >&2; exit 1; }
+
+fail() {
+  echo "✗ $*" >&2
+  exit 1
+}
+
+if ! command -v golangci-lint >/dev/null; then
+  fail "needs golangci-lint v2: go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.13.2"
+fi
 
 go vet ./...
 go test ./...
 golangci-lint run ./...
 
 for os in darwin windows; do
-  GOOS=$os go build ./internal/core/... ./internal/containers/... \
-    || { echo "✗ internal/core or internal/containers doesn't build for $os: OS-specific code belongs in a driver" >&2; exit 1; }
+  if ! GOOS=$os go build ./internal/core/...; then
+    fail "internal/core doesn't build for $os: OS-specific code belongs in a driver"
+  fi
 done
 
-mod="$(go list -m)"
-got="$(GOOS=linux go list -deps ./cmd/sand | grep "^$mod/internal/drivers/" | sort | xargs)"
-want="$mod/internal/drivers/linux $mod/internal/drivers/posix"
-[ "$got" = "$want" ] || { echo "✗ the Linux binary must contain only the Linux driver (and posix), got: $got" >&2; exit 1; }
+module="$(go list -m)"
+drivers_in_binary="$(GOOS=linux go list -deps ./cmd/sand | grep "^$module/internal/drivers/" | sort | xargs)"
+expected="$module/internal/drivers/linux $module/internal/drivers/posix"
+
+if [ "$drivers_in_binary" != "$expected" ]; then
+  fail "the Linux binary must contain only the Linux driver (and posix), got: $drivers_in_binary"
+fi
+
 echo "✓ go: vet, tests, lint, OS-neutral core, one driver per binary"

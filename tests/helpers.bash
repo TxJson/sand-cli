@@ -1,7 +1,6 @@
 # Shared setup for the bats tests: an isolated config dir, a fake docker, and a way to
 # load bin/sand's functions without running a command.
 REPO_ROOT="$(cd "$BATS_TEST_DIRNAME/.." && pwd)"
-# the sand the tests run from outside; SAND_BIN=build/sand (relative to the repo) tests the Go binary
 SAND="$REPO_ROOT/${SAND_BIN:-bin/sand}"
 
 common_setup() {

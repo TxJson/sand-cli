@@ -8,4 +8,6 @@ import (
 	"github.com/TxJson/sand-cli/internal/core/platform/platformtest"
 )
 
-func TestConformance(t *testing.T) { platformtest.Run(t, New()) }
+func TestConformance(t *testing.T) {
+	platformtest.Run(t, New())
+}

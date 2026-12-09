@@ -7,10 +7,25 @@ import (
 
 func TestValidateListsEveryMissingPart(t *testing.T) {
 	err := Driver{}.Validate()
-	if err == nil || !strings.Contains(err.Error(), "no Name") || !strings.Contains(err.Error(), "no HandOff") {
-		t.Fatalf("got %v, want both parts reported", err)
+
+	if err == nil {
+		t.Fatal("an empty driver passed")
 	}
-	if err := (Driver{Name: "x", HandOff: func([]string) error { return nil }}).Validate(); err != nil {
-		t.Fatalf("complete driver: %v", err)
+
+	for _, part := range []string{"no OS", "no ExecBash"} {
+		if !strings.Contains(err.Error(), part) {
+			t.Errorf("%q missing from %q", part, err)
+		}
+	}
+}
+
+func TestValidateAcceptsACompleteDriver(t *testing.T) {
+	d := Driver{
+		OS:       "test",
+		ExecBash: func([]string) error { return nil },
+	}
+
+	if err := d.Validate(); err != nil {
+		t.Fatal(err)
 	}
 }

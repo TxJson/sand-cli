@@ -7,4 +7,6 @@ import (
 	"github.com/TxJson/sand-cli/internal/drivers/linux"
 )
 
-func newDriver() platform.Driver { return linux.New() }
+func newDriver() platform.Driver {
+	return linux.New()
+}

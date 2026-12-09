@@ -2,7 +2,6 @@
 
 package main
 
-// sand has no OS driver for this GOOS yet, so the build stops here on purpose.
-// To add one: write internal/drivers/<os> (steps in internal/drivers/linux/doc.go), add
-// cmd/sand/driver_<os>.go, and exclude that GOOS from this file's build constraint.
+// No OS driver for this GOOS yet: add internal/drivers/<os> (passing platformtest.Run) and
+// cmd/sand/driver_<os>.go, exclude the GOOS here, and add it to scripts/go-*.sh.
 var _ = sandHasNoDriverForThisOS

@@ -40,7 +40,6 @@ jobs:
         run: make test
 
   go:
-    # The Go CLI (migration, issue #8). Runs for releases too, so a release dry run builds the binaries.
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
