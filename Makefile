@@ -14,13 +14,13 @@ help: ## show this help
 	| { printf 'sand-cli development  (v%s)     usage: make <target> [VAR=value]\n' "$(VERSION)"; cat; }
 
 ##@ Setup
-dev-install: ## link ~/.local/bin/sand to this checkout, edits take effect at once   BIN_DIR=dir
-	@mkdir -p "$(BIN_DIR)" && ln -sfn "$(CURDIR)/bin/sand" "$(BIN_DIR)/sand"
-	@echo "linked $(BIN_DIR)/sand -> $(CURDIR)/bin/sand"
+dev-install: build ## link ~/.local/bin/sand to this checkout's build/sand   BIN_DIR=dir
+	@mkdir -p "$(BIN_DIR)" && ln -sfn "$(CURDIR)/build/sand" "$(BIN_DIR)/sand"
+	@echo "linked $(BIN_DIR)/sand -> $(CURDIR)/build/sand"
 	@case ":$$PATH:" in *":$(BIN_DIR):"*) ;; *) echo "! $(BIN_DIR) is not on your PATH";; esac
 
 dev-uninstall: ## remove that link
-	@[ "$$(readlink "$(BIN_DIR)/sand")" = "$(CURDIR)/bin/sand" ] && rm -f "$(BIN_DIR)/sand" && echo "removed $(BIN_DIR)/sand" || echo "$(BIN_DIR)/sand is not a link to this checkout"
+	@[ "$$(readlink "$(BIN_DIR)/sand")" = "$(CURDIR)/build/sand" ] && rm -f "$(BIN_DIR)/sand" && echo "removed $(BIN_DIR)/sand" || echo "$(BIN_DIR)/sand is not a link to this checkout"
 
 ##@ Assets
 icons: ## regenerate icon sizes and sand.ico from assets/sand-512.png (needs ImageMagick)
@@ -35,7 +35,20 @@ lint: ## shellcheck every script (local shellcheck or its container)
 test: ## unit, installer and terminal UI tests (bats + python)
 	@scripts/test.sh
 
-check: lint test ## everything CI runs except the image builds
+check: lint test go-check ## everything CI runs except the image builds
+
+##@ Go CLI (migration, issue #8)
+.PHONY: build go-check test-bin
+
+build: ## build the Go binary into build/sand (for now it hands every command to bin/sand)
+	@CGO_ENABLED=0 go build -trimpath -o build/sand ./cmd/sand
+	@echo "built build/sand"
+
+go-check: ## go vet, go test, golangci-lint, and the driver and import boundary checks
+	@scripts/go-checks.sh
+
+test-bin: build ## run tests/cli.bats against the Go binary instead of bin/sand
+	@SAND_BIN=build/sand scripts/test.sh tests/cli.bats
 
 ##@ Images & end-to-end
 images: ## build images   OS=<distro id or image> (default: every distro in image/distros.conf)
@@ -69,5 +82,5 @@ bump: ## bump VERSION and add a CHANGELOG heading   PART=patch|minor|major
 	echo "VERSION $(VERSION) -> $$new (fill in CHANGELOG.md, commit, then run the Release workflow)"
 
 ##@ Housekeeping
-clean: ## remove dist/ and test temp files
-	@rm -rf dist .test-tmp && echo "cleaned"
+clean: ## remove dist/, build/ and test temp files
+	@rm -rf dist build .test-tmp && echo "cleaned"

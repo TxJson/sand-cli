@@ -107,9 +107,12 @@ source, which failed. An Alpine image still works through "Other image…".
 
 ## Development
 
-- `make dev-install` links `sand` to your checkout
+- `make dev-install` builds the Go binary and links `sand` to it; it hands every command to `bin/sand`, so bash edits take effect at once
 - `make` lists targets (test, lint, images, release)
 - Code lives in `bin/sand` and `lib/` (bash 4+); the container image is in `image/`
+- The host CLI is moving to Go ([#8](https://github.com/TxJson/sand-cli/issues/8)): `cmd/sand` and `internal/`, needs Go 1.26+ and [golangci-lint](https://golangci-lint.run) v2
+  - `make build` builds `build/sand`, `make go-check` runs vet, tests, lint and the boundary checks
+  - `make test-bin` runs `tests/cli.bats` against the Go binary
 
 ## License
 

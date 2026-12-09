@@ -25,7 +25,7 @@ else
   tar --exclude=./.git --exclude=./dist -cf - . | tar -xf - -C "$tmp"
   # as a user with this uid, not root: some tests check what happens when a file can't be written
   # (a real account, since ssh-keygen refuses a uid without one)
-  docker run --rm --network none -e UID_="$(id -u)" -v "$tmp:/repo:z" -w /repo --entrypoint sh "$tag" -c '
+  docker run --rm --network none -e UID_="$(id -u)" -e SAND_BIN -v "$tmp:/repo:z" -w /repo --entrypoint sh "$tag" -c '
     [ "$UID_" = 0 ] && exec bats "$@"
     adduser -D -H -h /tmp -u "$UID_" tester 2>/dev/null || true
     exec su tester -s /bin/sh -c "cd /repo && exec bats \"\$@\"" -- sh "$@"' sh "${@:-tests/}"

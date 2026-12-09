@@ -1,5 +1,6 @@
 # local builds and test runs
 dist/
+build/
 .test-tmp/
 # never commit container settings or secrets (they live in ~/.config/sand, but just in case)
 *.vpn.env

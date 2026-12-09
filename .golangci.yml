@@ -1,0 +1,40 @@
+version: "2"
+
+linters:
+  enable:
+    - depguard
+  settings:
+    depguard:
+      rules:
+        core:
+          files: ["**/internal/core/**"]
+          deny:
+            - pkg: github.com/TxJson/sand-cli/internal/drivers
+              desc: the core never imports an OS driver; drivers sit on top and call core.Run
+            - pkg: github.com/TxJson/sand-cli/internal/containers/
+              desc: the core only uses the containers layer, never an adapter behind it
+            - pkg: github.com/docker
+              desc: only internal/containers/docker talks to Docker
+            - pkg: golang.org/x/sys/unix
+              desc: OS-specific code belongs in an OS driver
+            - pkg: syscall
+              desc: OS-specific code belongs in an OS driver
+            - pkg: github.com/godbus
+              desc: D-Bus belongs in the Linux driver
+        docker-sdk:
+          files: ["$all", "!**/internal/containers/docker/**"]
+          deny:
+            - pkg: github.com/docker
+              desc: only internal/containers/docker may import the Docker SDK
+        containers-layer:
+          files: ["**/internal/containers/*.go"]
+          deny:
+            - pkg: github.com/TxJson/sand-cli/internal/containers/
+              desc: adapters register themselves; the layer never imports them
+        adapters:
+          files: ["**/internal/containers/*/**"]
+          deny:
+            - pkg: github.com/TxJson/sand-cli/internal/core
+              desc: adapters don't know the core
+            - pkg: github.com/TxJson/sand-cli/internal/drivers
+              desc: adapters don't know the OS drivers
