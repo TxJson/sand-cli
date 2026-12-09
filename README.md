@@ -71,7 +71,19 @@ sand help     # all commands (each has --help)
 
 ## Supported systems
 
-Base images `sand setup` offers and CI tests. Any other image still works through "Other image…"
+### Host: where you run sand
+
+| System             | Install with                                  | Docker                              | Supported since | Dropped in |
+|--------------------|-----------------------------------------------|-------------------------------------|-----------------|------------|
+| Linux (any distro) | `install.sh`, or the deb / rpm / Arch package | Docker Engine                       | v0.1.0          |            |
+| macOS              | Homebrew (see the [Formula](Formula/))        | Docker Desktop or OrbStack          | v0.1.0          |            |
+| Windows (WSL2)     | `install.ps1`                                 | Docker Desktop with WSL integration | v0.1.0          |            |
+
+sand itself is bash scripts; the container image is built for x86_64 and arm64.
+
+### Container base images
+
+Offered by `sand setup` and tested in CI. Any other image still works through "Other image…"
 (bring your own packages).
 
 | System      | Image versions      | Package family | Supported since | Dropped in                  |
