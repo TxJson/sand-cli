@@ -53,6 +53,11 @@ Code is read far more often than it is written. Don't compress it.
 - Break long pipelines and long argument lists over several lines, one stage or group per line.
 - Keep new lines under about 100 characters.
 - Use blank lines to separate the logical steps of a function.
+- No one-line function bodies. `func newDriver() platform.Driver { return linux.New() }` is
+  written over three lines.
+- Table-driven tests use named fields, one per line (`name:`, `want:`), not positional rows.
+  Don't give a field a special value like `""` meaning "expect an error": put failure cases in
+  their own test.
 - Give variables and functions full, descriptive names. Avoid one- and two-letter names outside
   short loops.
 - Makefile recipes stay short. Anything longer than a line or two belongs in a script under
@@ -70,12 +75,14 @@ no comments at all.
 - Don't write doc comments just because a type, field or function is exported.
 - Don't put plans, history or issue numbers in comments ("transitional", "removed in phase 8",
   "grows phase by phase"). That belongs in the issue, the PR or the commit message.
-- Don't leave empty `//` lines or long comment blocks at the top of a file.
+- Don't leave empty `//` lines or long comment blocks at the top of a file, and don't add files
+  that only hold a package comment (`doc.go`).
 - Keep a comment only if it says something the code can't: a constraint, a gotcha, the reason
   for an unusual choice. Then keep it to one or two lines.
 
 If you feel a comment is needed to explain what a piece of code does, rename or restructure the
-code first.
+code first. For example, a `HandOff` field that needed "runs the bundled bash version, replacing
+this process" became `ExecBash`, and a `Name` field that needed "name of the OS" became `OS`.
 
 ## Writing style
 
@@ -113,7 +120,8 @@ the Go binary hands it to `bin/sand`.
   `internal/containers/docker` may import the Docker SDK.
 - These boundaries are enforced by `depguard` in `.golangci.yml` and by `scripts/go-checks.sh`.
   Don't loosen them; ask if a change seems to need it.
-- Each phase is on its own branch, `migration/phase-N`.
+- Each phase is on its own branch, `migration/phase-N`, created from the previous phase's
+  branch (phase 0 from `main`).
 
 ## The sandbox boundary
 
