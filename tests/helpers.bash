@@ -1,6 +1,7 @@
 # Shared setup for the bats tests: an isolated config dir, a fake docker, and a way to
 # load bin/sand's functions without running a command.
 REPO_ROOT="$(cd "$BATS_TEST_DIRNAME/.." && pwd)"
+SAND="$REPO_ROOT/${SAND_BIN:-bin/sand}"
 
 common_setup() {
   export SAND_CONFIG_DIR="$BATS_TEST_TMPDIR/config"
