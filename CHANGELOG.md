@@ -5,6 +5,7 @@
 - `sand shell` no longer hangs without a prompt, and `sand exec` gets a terminal when run from one: both passed `-i` instead of `-it` to `docker exec`, because the terminal check ran inside `$(...)`.
 - `sand cp-in` and `cp-out` ask before touching anything the destination already has: overwrite, keep both (the new one becomes `name-1.ext`, `name-2.ext`...) or skip, with a box to do the same for all. Existing folders can be merged, kept both or skipped; identical files are left alone. Without a terminal, `--overwrite`, `--rename` or `--skip` decide, and with none of them nothing is copied.
 - `sand cp-in SRC ~/work` copies to `~/work` in the container. The shell had already turned `~/work` into the host's home path, which ended up as `/home/dev/home/<you>/work`. `cp-out` reads its source the same way.
+- `sand import` says "wrong passphrase" for every wrong passphrase. About 1 in 256 got past the decryption check and was reported as "Not a sand bundle" instead. Nothing was imported either way.
 - sand is being rewritten in Go (#8). The first step is a Go binary that runs the existing bash version for every command, so nothing changes for you yet. It's built and tested in CI but not yet part of the release.
 - For contributors: `make dev-install` now builds the Go binary and links `sand` to it, so it needs Go 1.26+. New targets: `make build`, `make go-check` (vet, tests, golangci-lint and the import boundary checks, also run by `make check`) and `make test-bin` (the CLI tests against the Go binary).
 

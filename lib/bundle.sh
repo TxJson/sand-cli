@@ -186,6 +186,11 @@ cmd_import() { # file [--passphrase-file F]
     tarfile="$work/bundle.tar"
     openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -pass env:SAND_PASS <"$file" >"$tarfile" 2>/dev/null \
       || die "Could not decrypt (wrong passphrase?)"
+
+    # about 1 wrong passphrase in 256 still passes openssl's padding check and decrypts to garbage
+    if ! tar -tf "$tarfile" >/dev/null 2>&1; then
+      die "Could not decrypt (wrong passphrase?)"
+    fi
   fi
   bundle_members_ok "$tarfile" || die "Not a sand bundle, or it holds unexpected files: $file"
   mkdir "$work/b"
