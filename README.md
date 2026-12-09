@@ -58,7 +58,7 @@ sand help     # all commands (each has --help)
 
 ## Features
 
-- **Distros:** Ubuntu, Debian, Fedora, Rocky, Alma, Arch or any Docker image
+- **Distros:** Ubuntu, Debian, Fedora, Rocky, Alma, Arch or any Docker image ([supported systems](#supported-systems))
 - **Tools:** git, gh, mise (node, python, uv), ripgrep, fzf, neovim, tmux, zellij
 - **Firewall modes:** `nolan` (default), `strict` ([allowlist](config/allowlist.txt)) or `open`
 - **Hardening:** no Docker socket, dropped capabilities, resource limits
@@ -68,6 +68,24 @@ sand help     # all commands (each has --help)
 - **Logins:** setup can copy your existing agent logins into the container
 - **Export / import:** move a container to another machine as a bundle, optionally encrypted
 - **GPU:** optional NVIDIA passthrough
+
+## Supported systems
+
+Base images `sand setup` offers and CI tests. Any other image still works through "Other image…"
+(bring your own packages).
+
+| System      | Image versions      | Package family | Supported since | Dropped in                  |
+|-------------|---------------------|----------------|-----------------|-----------------------------|
+| Ubuntu      | 26.04, 24.04, 26.10 | apt            | v0.1.0          |                             |
+| Debian      | trixie, bookworm    | apt            | v0.1.0          |                             |
+| Fedora      | 45, 44, rawhide     | dnf            | v0.1.0          |                             |
+| Rocky Linux | 10, 9               | dnf            | v0.1.0          |                             |
+| AlmaLinux   | 10, 9               | dnf            | v0.1.0          |                             |
+| Arch Linux  | latest              | pacman         | v0.1.0          |                             |
+| Alpine      | 3.24, 3.23          | apk            | v0.1.0          | Next release (after v0.3.1) |
+
+Alpine was dropped because Node's musl builds lag its releases: mise then compiled Node from
+source, which failed. An Alpine image still works through "Other image…".
 
 ## Troubleshooting
 
