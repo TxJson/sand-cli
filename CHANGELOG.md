@@ -1,4 +1,4 @@
-## Unreleased
+## v0.4.0 (unreleased)
 
 - sand-cli is now licensed under the Apache License 2.0 (`LICENSE`, `NOTICE`). Releases before this had no license.
 - Alpine is no longer offered by `sand setup` or tested: mise compiles Node from source whenever the musl build lags a release, which fails. An Alpine image now goes through "bring your own" like any other unknown distro.
